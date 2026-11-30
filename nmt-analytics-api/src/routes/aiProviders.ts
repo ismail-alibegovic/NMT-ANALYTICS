@@ -546,7 +546,7 @@ router.post('/platform/ai-providers/:id/test', authenticateToken, requirePlatfor
     }, {
       messages: [{ role: 'user', content: 'Reply concisely with: OK' }],
       temperature: 0,
-      maxTokens: 128,
+      maxTokens: 512,
     });
 
     if (!completion.text.trim() && !completion.toolCalls?.length) {

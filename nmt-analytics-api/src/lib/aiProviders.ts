@@ -450,28 +450,33 @@ export async function invokeAiCompletion(
         throw new Error(attempt.error);
       }
 
-      // If reasoning model consumed entire token budget inside <think> leaving empty text, retry once with larger budget
+      // If reasoning model consumed token budget inside <think>/reasoning_content or upstream returned empty text, retry once with bumped budget
       const initialTokens = req.maxTokens ?? 1024;
-      if (!attempt.response.text && !attempt.response.toolCalls?.length && attempt.response.finishReason === 'length' && initialTokens < 3072 && !req.tools?.length) {
-        const bumpedMax = Math.min(4096, Math.max(2048, initialTokens * 2));
-        const boostedMessages: AiChatMessage[] = [
-          ...req.messages,
-          { role: 'system', content: 'Provide the final answer directly and concisely.' },
-        ];
-        const retry = await runOpenAiChatCompletionOnce(
-          endpoint,
-          config,
-          protocol,
-          req,
-          false,
-          bumpedMax,
-          boostedMessages,
-          fetchImpl,
-          controller.signal,
-          startedAt,
-        );
-        if (retry.ok && retry.response.text) {
-          return retry.response;
+      if (!attempt.response.text.trim() && !attempt.response.toolCalls?.length && !req.tools?.length && !controller.signal.aborted) {
+        if (attempt.response.finishReason !== 'length') {
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        if (!controller.signal.aborted) {
+          const bumpedMax = Math.min(4096, Math.max(1024, initialTokens * 2));
+          const boostedMessages: AiChatMessage[] = [
+            ...req.messages,
+            { role: 'system', content: 'Respond directly with the final answer only.' },
+          ];
+          const retry = await runOpenAiChatCompletionOnce(
+            endpoint,
+            config,
+            protocol,
+            req,
+            false,
+            bumpedMax,
+            boostedMessages,
+            fetchImpl,
+            controller.signal,
+            startedAt,
+          );
+          if (retry.ok && retry.response.text.trim()) {
+            return retry.response;
+          }
         }
       }
 

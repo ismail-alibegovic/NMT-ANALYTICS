@@ -137,6 +137,48 @@ describe('Gap Closure — Universal AI Harness, URL Normalization & Entitlement 
     expect(result.routedModel).toBe('DeepSeek-V4.1-Flash');
   });
 
+  it('invokeAiCompletion retries and recovers when first finish_reason=stop has empty content/reasoning only', async () => {
+    let calls = 0;
+    const fetchMock = vi.fn(async (_url, init) => {
+      calls++;
+      const parsedBody = JSON.parse(String(init?.body || '{}'));
+      if (calls === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'sensenova-6.8-flash-lite',
+            choices: [{ finish_reason: 'stop', message: { content: '', reasoning_content: 'thinking...' } }],
+            usage: { prompt_tokens: 10, completion_tokens: 128, total_tokens: 138 },
+          }),
+          { status: 200 },
+        );
+      }
+      expect(parsedBody.max_tokens).toBeGreaterThanOrEqual(1024);
+      return new Response(
+        JSON.stringify({
+          model: 'sensenova-6.8-flash-lite',
+          choices: [{ finish_reason: 'stop', message: { content: 'OK' } }],
+          usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 },
+        }),
+        { status: 200 },
+      );
+    }) as unknown as typeof fetch;
+
+    const result = await invokeAiCompletion(
+      {
+        providerType: 'openai_compatible',
+        protocol: 'openai_chat_completions',
+        apiKey: 'test-key-1234',
+        model: 'sensenova-6.8-flash-lite',
+        baseUrl: 'https://api.hcnsec.cn/v1',
+      },
+      { messages: [{ role: 'user', content: 'Reply concisely with: OK' }], maxTokens: 512 },
+      fetchMock,
+    );
+
+    expect(calls).toBe(2);
+    expect(result.text).toBe('OK');
+  });
+
   it('computeCostAccounting distinguishes unknown pricing (null) from genuine zero cost (0)', () => {
     const unknownCost = computeCostAccounting(null, { promptTokens: 100, completionTokens: 50, totalTokens: 150 });
     expect(unknownCost.costStatus).toBe('unknown');
