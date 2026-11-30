@@ -5,6 +5,8 @@ import request from 'supertest';
 const mockFrom = vi.fn();
 const mockLogAction = vi.fn((..._args: any[]) => Promise.resolve());
 const mockExecuteCompletion = vi.fn();
+const mockMaterializeAcc = vi.fn((..._args: any[]) => Promise.resolve());
+const mockMaterializeCosts = vi.fn((..._args: any[]) => Promise.resolve());
 let currentRole = 'agent';
 
 vi.mock('../lib/supabase', () => ({
@@ -44,6 +46,18 @@ vi.mock('../middleware/auditLogger', () => ({
 vi.mock('../lib/aiProviderService', () => ({
   executeOrgAiCompletion: (...args: any[]) => mockExecuteCompletion(...args),
   parseEncryptedCustomHeaders: () => undefined,
+}));
+
+vi.mock('../lib/secretVault', () => ({
+  decryptSecret: (val: string) => val,
+}));
+
+vi.mock('../lib/departureAccommodation', () => ({
+  materializeDepartureAccommodationFromPackage: (...args: any[]) => mockMaterializeAcc(...args),
+}));
+
+vi.mock('../lib/packageCostSnapshots', () => ({
+  materializeDepartureCostsFromPackage: (...args: any[]) => mockMaterializeCosts(...args),
 }));
 
 import aiActionsRouter, { extractJsonObject } from '../routes/aiActions';
@@ -92,6 +106,218 @@ describe('M9 AI Drafts & Controlled Human-Approved Actions', () => {
       .post('/api/ai/proposals')
       .send({ actionType: 'create_package_draft', prompt: 'Istanbul 5 days', locale: 'en' });
     expect(res.status).toBe(403);
+  });
+
+  it('computes durationDays and suggests editable name for Dubrovnik 2026-12-30..2027-01-05 scenario', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api', aiActionsRouter);
+    currentRole = 'manager';
+
+    mockExecuteCompletion.mockResolvedValueOnce({
+      text: JSON.stringify({
+        name: null,
+        destination: 'Dubrovnik',
+        startDate: '2026-12-30',
+        endDate: '2027-01-05',
+        currency: 'KM',
+        basePrice: 299,
+        transportType: 'plane',
+        maxParticipants: 30,
+        durationDays: null,
+      }),
+    });
+
+    let insertedRow: any = null;
+    mockFrom.mockImplementation((table: string) => {
+      const chain: any = {
+        insert: vi.fn((row: any) => {
+          if (table === 'ai_action_proposals') insertedRow = row;
+          return chain;
+        }),
+        select: vi.fn(() => chain),
+        single: vi.fn(async () => ({
+          data: {
+            id: 'prop-dbv-1',
+            org_id: 'org-test-1',
+            action_type: 'create_package_draft',
+            status: 'draft',
+            proposed_payload: insertedRow?.proposed_payload,
+            missing_fields: insertedRow?.missing_fields,
+          },
+          error: null,
+        })),
+      };
+      return chain;
+    });
+
+    const res = await request(app)
+      .post('/api/ai/proposals')
+      .send({
+        actionType: 'create_package_draft',
+        prompt: 'Dubrovnik, start 2026-12-30, end 2027-01-05, price 299 KM, flight, 30 people',
+        locale: 'en',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.missingFields).toEqual([]);
+    expect(res.body.suggestedFields).toEqual(['name']);
+    expect(res.body.proposed_payload.durationDays).toBe(6);
+    expect(res.body.proposed_payload.currency).toBe('BAM');
+    expect(res.body.proposed_payload.transportType).toBe('flight');
+    expect(res.body.proposed_payload.name).toBe('Dubrovnik (30.12.2026 – 05.01.2027)');
+  });
+
+  it('recovers from invalid initial JSON via repair retry and reports AI_INVALID_JSON when repair still fails', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api', aiActionsRouter);
+    currentRole = 'agent';
+
+    mockExecuteCompletion
+      .mockResolvedValueOnce({ text: 'Sorry I did not format JSON properly' })
+      .mockResolvedValueOnce({ text: '{"contactName":"Lejla Hodzic","travelers":2,"tripType":"other"}' });
+
+    let insertedPayload: any = null;
+    mockFrom.mockImplementation(() => {
+      const chain: any = {
+        insert: vi.fn((row: any) => {
+          insertedPayload = row.proposed_payload;
+          return chain;
+        }),
+        select: vi.fn(() => chain),
+        single: vi.fn(async () => ({
+          data: {
+            id: 'prop-repair-1',
+            org_id: 'org-test-1',
+            action_type: 'create_inquiry',
+            status: 'draft',
+            proposed_payload: insertedPayload,
+            missing_fields: [],
+          },
+          error: null,
+        })),
+      };
+      return chain;
+    });
+
+    const repairedRes = await request(app)
+      .post('/api/ai/proposals')
+      .send({ actionType: 'create_inquiry', prompt: 'Lejla Hodzic 2 guests', locale: 'en' });
+
+    expect(repairedRes.status).toBe(201);
+    expect(repairedRes.body.proposed_payload.contactName).toBe('Lejla Hodzic');
+    expect(mockExecuteCompletion).toHaveBeenCalledTimes(2);
+
+    mockExecuteCompletion
+      .mockResolvedValueOnce({ text: 'Still broken' })
+      .mockResolvedValueOnce({ text: 'Definitely not JSON' });
+
+    const brokenRes = await request(app)
+      .post('/api/ai/proposals')
+      .send({ actionType: 'create_inquiry', prompt: 'Broken model output', locale: 'en' });
+
+    expect(brokenRes.status).toBe(422);
+    expect(brokenRes.body.code).toBe('AI_DRAFT_GENERATION_FAILED');
+  });
+
+  it('PATCH /api/ai/proposals/:id updates an existing draft directly and via conversational instruction without duplication', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api', aiActionsRouter);
+    currentRole = 'manager';
+
+    let savedEditedPayload: any = null;
+    let proposalOwnerOrg = 'org-test-1';
+
+    mockFrom.mockImplementation((table: string) => {
+      const chain: any = {
+        select: vi.fn(() => chain),
+        eq: vi.fn((col: string, val: string) => {
+          if (col === 'org_id' && val !== proposalOwnerOrg) {
+            chain._forceEmpty = true;
+          }
+          return chain;
+        }),
+        update: vi.fn((patch: any) => {
+          savedEditedPayload = patch.edited_payload;
+          return chain;
+        }),
+        maybeSingle: vi.fn(async () => {
+          if (chain._forceEmpty) return { data: null, error: null };
+          return {
+            data: {
+              id: 'prop-patch-1',
+              org_id: 'org-test-1',
+              action_type: 'create_package_draft',
+              status: 'draft',
+              proposed_payload: {
+                name: 'Dubrovnik (30.12.2026 – 05.01.2027)',
+                destination: 'Dubrovnik',
+                startDate: '2026-12-30',
+                endDate: '2027-01-05',
+                durationDays: 6,
+                basePrice: 299,
+                currency: 'BAM',
+                maxParticipants: 30,
+                transportType: 'flight',
+              },
+              edited_payload: null,
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+            },
+            error: null,
+          };
+        }),
+        single: vi.fn(async () => {
+          if (chain._forceEmpty) return { data: null, error: { message: 'Not found' } };
+          return {
+            data: {
+              id: 'prop-patch-1',
+              org_id: 'org-test-1',
+              action_type: 'create_package_draft',
+              status: 'draft',
+              edited_payload: savedEditedPayload,
+              proposed_payload: savedEditedPayload,
+              missing_fields: [],
+            },
+            error: null,
+          };
+        }),
+      };
+      void table;
+      return chain;
+    });
+
+    mockExecuteCompletion.mockResolvedValueOnce({
+      text: JSON.stringify({
+        name: 'Dubrovnik (30.12.2026 – 05.01.2027)',
+        destination: 'Dubrovnik',
+        startDate: '2026-12-30',
+        endDate: '2027-01-05',
+        durationDays: 6,
+        basePrice: 349,
+        currency: 'BAM',
+        maxParticipants: 40,
+        transportType: 'bus',
+      }),
+    });
+
+    const patchRes = await request(app)
+      .patch('/api/ai/proposals/prop-patch-1')
+      .send({ instruction: 'Change price to 349 BAM, 40 participants, bus transport', locale: 'en' });
+
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.edited_payload.basePrice).toBe(349);
+    expect(patchRes.body.edited_payload.maxParticipants).toBe(40);
+    expect(patchRes.body.edited_payload.transportType).toBe('bus');
+    expect(mockLogAction).toHaveBeenCalled();
+
+    // Cross-tenant isolation returns 404
+    proposalOwnerOrg = 'other-org';
+    const crossTenantRes = await request(app)
+      .patch('/api/ai/proposals/prop-patch-1')
+      .send({ editedPayload: { basePrice: 100 } });
+    expect(crossTenantRes.status).toBe(404);
   });
 
   it('saves incomplete create_package_draft with missingFields without inventing basePrice, then executes package creation on confirm', async () => {
@@ -183,6 +409,77 @@ describe('M9 AI Drafts & Controlled Human-Approved Actions', () => {
     expect(okConfirm.body.result.route).toBe('/packages/pkg-100');
     expect(insertedPackage.base_price).toBe(890);
     expect(mockLogAction).toHaveBeenCalled();
+  });
+
+  it('executes create_departure_draft via canonical package ownership + accommodation/cost materializers', async () => {
+    const app = express();
+    app.use(express.json());
+    app.use('/api', aiActionsRouter);
+    currentRole = 'manager';
+
+    let proposalStatus: 'draft' | 'executed' = 'draft';
+    const pkgUuid = '11111111-1111-4111-8111-111111111111';
+
+    mockFrom.mockImplementation((table: string) => {
+      const chain: any = {
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        insert: vi.fn(() => chain),
+        update: vi.fn(() => {
+          proposalStatus = 'executed';
+          return chain;
+        }),
+        delete: vi.fn(() => chain),
+        maybeSingle: vi.fn(async () => {
+          if (table === 'ai_action_proposals') {
+            return {
+              data: {
+                id: 'prop-dep-1',
+                org_id: 'org-test-1',
+                action_type: 'create_departure_draft',
+                status: 'executed',
+                proposed_payload: { packageId: pkgUuid, departAt: '2026-12-30', returnAt: '2027-01-05', capacity: 30, transportType: 'bus' },
+              },
+              error: null,
+            };
+          }
+          return { data: null, error: null };
+        }),
+        single: vi.fn(async () => {
+          if (table === 'packages') {
+            return { data: { id: pkgUuid, org_id: 'org-test-1', name: 'Dubrovnik NYE', currency: 'BAM', transport_type: 'bus' }, error: null };
+          }
+          if (table === 'departures') {
+            return { data: { id: 'dep-555', package_id: pkgUuid, depart_at: '2026-12-30' }, error: null };
+          }
+          return {
+            data: {
+              id: 'prop-dep-1',
+              org_id: 'org-test-1',
+              action_type: 'create_departure_draft',
+              status: proposalStatus,
+              proposed_payload: { packageId: pkgUuid, departAt: '2026-12-30', returnAt: '2027-01-05', capacity: 30, transportType: 'bus' },
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+            },
+            error: null,
+          };
+        }),
+      };
+      return chain;
+    });
+
+    const res = await request(app)
+      .post('/api/ai/proposals/prop-dep-1/confirm')
+      .send({ idempotencyKey: 'idem-dep-555' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.result.route).toBe('/departures/dep-555');
+    expect(mockMaterializeAcc).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: 'org-test-1', departureId: 'dep-555', packageId: pkgUuid }),
+    );
+    expect(mockMaterializeCosts).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: 'org-test-1', departureId: 'dep-555', packageId: pkgUuid, currency: 'BAM' }),
+    );
   });
 
   it('rejects expired proposal on confirm with 410 PROPOSAL_EXPIRED', async () => {

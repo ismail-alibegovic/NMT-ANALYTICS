@@ -110,26 +110,46 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     await expect(page).toHaveURL(/\/ai-assistant$/);
     await expect(page.getByRole('heading', { name: /Travline AI/i })).toBeVisible();
 
-    // 6. Ask a real grounded business question
+    // 6. Ask a real grounded business question and verify safe Markdown + no raw <think> or Diagnostics clutter by default
     const chatInput = page.getByPlaceholder(/Ask Travline AI|Pitajte Travline AI/i);
     await chatInput.fill('What are our upcoming departures and available seat capacities?');
-    await page.getByRole('button', { name: /^(Ask|Pošalji)$/i }).click();
-    await expect(page.getByText(/tokens/i).first()).toBeVisible({ timeout: 60_000 });
+    await page.getByRole('button', { name: /^(Send|Pošalji)$/i }).click();
+    await expect(page.getByText(/Thinking|AI priprema/i)).not.toBeVisible({ timeout: 60_000 });
 
-    // Ensure no raw <think> tag leaked into the rendered answer
     const bodyText = await page.locator('body').innerText();
     expect(bodyText).not.toContain('<think>');
+    expect(page.locator('[data-testid="ai-diagnostics-meta"]')).toHaveCount(0);
 
-    // 7. Generate & Confirm a real Package Draft
-    await page.getByLabel(/Action type|Tip akcije/i).selectOption('create_package_draft');
-    const draftPrompt = page.getByPlaceholder(/Describe the draft|Opišite zahtjev/i);
+    // 7. Request Dubrovnik Package Draft directly in unified chat -> inline editable ProposalCard
     const uniqueSuffix = Date.now().toString().slice(-4);
-    await draftPrompt.fill(`Synthetic E2E Istanbul ${uniqueSuffix}, destination Istanbul, 5 days, base price 890 BAM, 50 travelers, bus transport`);
-    await page.getByRole('button', { name: /Generate Draft|Generiši nacrt/i }).click();
-    await expect(page.getByText(/Pending Approval|Nacrt na čekanju/i).first()).toBeVisible({ timeout: 60_000 });
+    await chatInput.fill(
+      'Create a package draft for Dubrovnik from 2026-12-30 to 2027-01-05, price 299 BAM, flight transport, 30 max participants.',
+    );
+    await page.getByRole('button', { name: /^(Send|Pošalji)$/i }).click();
+
+    const confirmBtn = page.getByRole('button', { name: /Confirm & Execute|Potvrdi i izvrši/i }).first();
+    await expect(confirmBtn).toBeVisible({ timeout: 60_000 });
+
+    // Confirm durationDays calculated from 2026-12-30..2027-01-05 (6 days) & Package Name input present
+    const durationField = page.getByLabel(/Duration \(Days\)|Trajanje \(dana\)/i).first();
+    await expect(durationField).toHaveValue('6');
+    const nameField = page.getByLabel(/Package Name|Naziv paketa/i).first();
+    await expect(nameField).not.toHaveValue('');
+
+    // Conversationally update price & maxParticipants without spawning a duplicate card
+    await chatInput.fill('Change base price to 349 BAM and make max participants 40.');
+    await page.getByRole('button', { name: /^(Send|Pošalji)$/i }).click();
+    await expect(page.getByRole('button', { name: /Confirm & Execute|Potvrdi i izvrši/i })).toHaveCount(1, { timeout: 60_000 });
+    await expect(page.getByLabel(/Base Price|Osnovna cijena/i).first()).toHaveValue('349', { timeout: 60_000 });
+
+    // Clearing a required field disables Confirm & Execute; filling unique E2E name enables it
+    await nameField.fill('');
+    await expect(confirmBtn).toBeDisabled();
+    await nameField.fill(`Dubrovnik NYE E2E ${uniqueSuffix}`);
+    await expect(confirmBtn).toBeEnabled();
 
     // Confirm & Execute the draft
-    await page.getByRole('button', { name: /Confirm & Execute|Potvrdi i izvrši/i }).first().click();
+    await confirmBtn.click();
     const openLink = page.getByRole('link', { name: /Open created record|Otvori kreirani zapis/i }).first();
     await expect(openLink).toBeVisible({ timeout: 30_000 });
     const href = await openLink.getAttribute('href');
@@ -137,7 +157,7 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
 
     await openLink.click();
     await expect(page).toHaveURL(new RegExp(href!.replace(/\//g, '\\/')));
-    await expect(page.getByText(new RegExp(`Istanbul`, 'i')).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(new RegExp(`Dubrovnik NYE E2E ${uniqueSuffix}`, 'i')).first()).toBeVisible({ timeout: 15_000 });
 
     // 8. Check /home Executive Signals
     await page.goto('/home', { waitUntil: 'networkidle' });

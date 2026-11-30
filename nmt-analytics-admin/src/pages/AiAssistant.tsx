@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import PageMeta from '../components/common/PageMeta';
 import Badge from '../components/ui/badge/Badge';
 import Button from '../components/ui/button/Button';
 import Input from '../components/form/input/InputField';
+import AiMarkdown, { type VerifiedEntityRef } from '../components/ai/AiMarkdown';
+import ProposalCard, { type OrgPackageOption } from '../components/ai/ProposalCard';
 import { useT } from '../lib/i18n/context';
 import { get } from '../api/client';
 import {
@@ -28,6 +30,9 @@ interface MessageItem {
   id: string;
   role: 'user' | 'assistant' | 'error';
   text: string;
+  entityRefs?: Record<string, VerifiedEntityRef>;
+  proposalId?: string;
+  suggestedFields?: string[];
   meta?: string;
 }
 
@@ -41,79 +46,75 @@ function getErrMsg(err: any, fallback: string): string {
 
 export default function AiAssistant() {
   const { t, lang } = useT();
-  const a = t.aiAssistant as {
-    pageTitle: string;
-    pageDescription: string;
-    readOnlyBadge: string;
-    placeholder: string;
-    sendButton: string;
-    thinking: string;
-    newChat: string;
-    providerRoutingLabel: string;
-    defaultRoutingOption: string;
-    quickPromptsLabel: string;
-    quickPrompts: string[];
-    emptyTitle: string;
-    emptyDescription: string;
-    noProviderError: string;
-    configureProviderLink: string;
-    genericError: string;
-    proposalsTitle: string;
-    proposalsDesc: string;
-    actionTypeLabel: string;
-    actionTypes: Record<AiActionType, string>;
-    proposalPromptPlaceholder: string;
-    generateDraftButton: string;
-    generatingDraftButton: string;
-    confirmExecuteButton: string;
-    rejectButton: string;
-    executedBadge: string;
-    draftBadge: string;
-    rejectedBadge: string;
-    openCreatedRecord: string;
-    invalidJsonError: string;
-    missingFieldsWarning: string;
-    toggleJsonEditor: string;
-    structuredFormLabel: string;
-    fieldLabels: Record<string, string>;
-  };
+  const a = t.aiAssistant as Record<string, any>;
 
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [noProvider, setNoProvider] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
 
-  // Platform admin runtime switcher
+  // Platform admin runtime switcher (hidden for ordinary agency users)
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [platformProviders, setPlatformProviders] = useState<AiProviderDto[]>([]);
   const [platformModels, setPlatformModels] = useState<AiModelDto[]>([]);
   const [selectedProviderId, setSelectedProviderId] = useState('');
   const [selectedModelId, setSelectedModelId] = useState('');
 
-  // Proposals state
-  const [actionType, setActionType] = useState<AiActionType>('create_inquiry');
+  // Proposals state (shared between inline conversation cards and Pending Drafts list)
+  const [actionType, setActionType] = useState<AiActionType>('create_package_draft');
   const [proposalPrompt, setProposalPrompt] = useState('');
   const [proposalBusy, setProposalBusy] = useState(false);
   const [proposals, setProposals] = useState<AiActionProposalDto[]>([]);
   const [editedPayloadById, setEditedPayloadById] = useState<Record<string, Record<string, any>>>({});
-  const [editedJsonById, setEditedJsonById] = useState<Record<string, string>>({});
-  const [rawJsonModeById, setRawJsonModeById] = useState<Record<string, boolean>>({});
+  const [suggestedFieldsById, setSuggestedFieldsById] = useState<Record<string, string[]>>({});
   const [proposalError, setProposalError] = useState<string | null>(null);
   const [aiEntitled, setAiEntitled] = useState<boolean | null>(null);
+  const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
+  const [packages, setPackages] = useState<OrgPackageOption[]>([]);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [messages.length, loading]);
+
+  const syncProposalsIntoState = (list: AiActionProposalDto[]) => {
+    setProposals(list);
+    setEditedPayloadById((prev) => {
+      const next = { ...prev };
+      for (const p of list) {
+        if (!next[p.id] || p.status !== 'draft') {
+          next[p.id] = p.edited_payload || p.proposed_payload || {};
+        }
+      }
+      return next;
+    });
+  };
+
+  const upsertProposal = (p: AiActionProposalDto, suggestedFields?: string[]) => {
+    setProposals((prev) => {
+      const idx = prev.findIndex((x) => x.id === p.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = p;
+        return copy;
+      }
+      return [p, ...prev];
+    });
+    setEditedPayloadById((prev) => ({
+      ...prev,
+      [p.id]: p.edited_payload || p.proposed_payload || {},
+    }));
+    if (suggestedFields?.length) {
+      setSuggestedFieldsById((prev) => ({ ...prev, [p.id]: suggestedFields }));
+    }
+  };
 
   const loadProposals = async () => {
     try {
       const list = await listAiProposals();
-      setProposals(list);
-      const nextPayload: Record<string, Record<string, any>> = {};
-      const nextJson: Record<string, string> = {};
-      for (const p of list) {
-        const obj = p.edited_payload || p.proposed_payload || {};
-        nextPayload[p.id] = obj;
-        nextJson[p.id] = JSON.stringify(obj, null, 2);
-      }
-      setEditedPayloadById(nextPayload);
-      setEditedJsonById(nextJson);
+      syncProposalsIntoState(list);
     } catch {
       // Non-blocking initial load
     }
@@ -127,6 +128,15 @@ export default function AiAssistant() {
         if (enabled) void loadProposals();
       })
       .catch(() => setAiEntitled(false));
+
+    get<{ data?: any[] }>('/packages?limit=50')
+      .then((res) => {
+        const list = Array.isArray(res?.data?.data) ? res.data.data : [];
+        setPackages(list.map((p: any) => ({ id: p.id, name: p.name, destination: p.destination })));
+      })
+      .catch(() => {
+        // Optional dropdown data
+      });
 
     get<{ user?: { isPlatformAdmin?: boolean } }>('/admin/me')
       .then(async (meRes) => {
@@ -143,6 +153,7 @@ export default function AiAssistant() {
       .catch(() => {
         // Ordinary org user
       });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const availableModelsForSelectedProvider = useMemo(() => {
@@ -158,21 +169,19 @@ export default function AiAssistant() {
     setSelectedModelId(chosen ? chosen.defaultModel : '');
   };
 
-  const updateProposalField = (id: string, key: string, rawVal: string, numeric = false) => {
-    setEditedPayloadById((prev) => {
-      const current = { ...(prev[id] || {}) };
-      if (rawVal === '') {
-        current[key] = null;
-      } else if (numeric) {
-        const num = Number(rawVal);
-        current[key] = Number.isNaN(num) ? rawVal : num;
-      } else {
-        current[key] = rawVal;
-      }
-      setEditedJsonById((jPrev) => ({ ...jPrev, [id]: JSON.stringify(current, null, 2) }));
-      return { ...prev, [id]: current };
-    });
-  };
+  const proposalsById = useMemo(() => {
+    const map = new Map<string, AiActionProposalDto>();
+    for (const p of proposals) map.set(p.id, p);
+    return map;
+  }, [proposals]);
+
+  const inlineProposalIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const m of messages) {
+      if (m.proposalId) ids.add(m.proposalId);
+    }
+    return ids;
+  }, [messages]);
 
   const handleGenerateDraft = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,14 +189,15 @@ export default function AiAssistant() {
     setProposalBusy(true);
     setProposalError(null);
     try {
-      await createAiProposal(
+      const created = await createAiProposal(
         actionType,
         proposalPrompt.trim(),
         lang === 'en' ? 'en' : 'bs',
         selectedProviderId ? { providerId: selectedProviderId, modelId: selectedModelId || undefined } : undefined,
       );
       setProposalPrompt('');
-      await loadProposals();
+      upsertProposal(created, created.suggestedFields);
+      setActiveProposalId(created.id);
     } catch (err: any) {
       setProposalError(getErrMsg(err, a.genericError));
     } finally {
@@ -195,25 +205,19 @@ export default function AiAssistant() {
     }
   };
 
-  const handleConfirmProposal = async (p: AiActionProposalDto) => {
+  const handleConfirmProposal = async (p: AiActionProposalDto, payloadToConfirm: Record<string, any>) => {
     setProposalError(null);
-    let parsedPayload: Record<string, any> | undefined;
-    if (rawJsonModeById[p.id]) {
-      try {
-        const raw = editedJsonById[p.id];
-        if (raw) parsedPayload = JSON.parse(raw);
-      } catch {
-        setProposalError(a.invalidJsonError);
-        return;
-      }
-    } else {
-      parsedPayload = editedPayloadById[p.id] || p.proposed_payload || {};
-    }
-
     setProposalBusy(true);
     try {
-      await confirmAiProposal(p.id, `confirm-${p.id}`, parsedPayload);
-      await loadProposals();
+      const res = await confirmAiProposal(p.id, `confirm-${p.id}`, payloadToConfirm);
+      if (res?.proposal) {
+        upsertProposal(res.proposal);
+      } else {
+        await loadProposals();
+      }
+      if (activeProposalId === p.id) {
+        setActiveProposalId(null);
+      }
     } catch (err: any) {
       setProposalError(getErrMsg(err, a.genericError));
     } finally {
@@ -225,8 +229,11 @@ export default function AiAssistant() {
     setProposalBusy(true);
     setProposalError(null);
     try {
-      await rejectAiProposal(p.id);
-      await loadProposals();
+      const rejected = await rejectAiProposal(p.id);
+      upsertProposal(rejected);
+      if (activeProposalId === p.id) {
+        setActiveProposalId(null);
+      }
     } catch (err: any) {
       setProposalError(getErrMsg(err, a.genericError));
     } finally {
@@ -243,7 +250,11 @@ export default function AiAssistant() {
       .slice(-8)
       .map((m) => ({ role: m.role, content: m.text }));
 
+    const currentActiveProposal = activeProposalId ? proposalsById.get(activeProposalId) : undefined;
+    const validActiveProposalId = currentActiveProposal?.status === 'draft' ? currentActiveProposal.id : undefined;
+
     setNoProvider(false);
+    setProposalError(null);
     setQuestion('');
     setMessages((prev) => [...prev, { id: `u-${Date.now()}`, role: 'user', text: trimmed }]);
     setLoading(true);
@@ -254,19 +265,43 @@ export default function AiAssistant() {
         lang === 'en' ? 'en' : 'bs',
         {
           ...(selectedProviderId ? { providerId: selectedProviderId, modelId: selectedModelId || undefined } : {}),
+          ...(validActiveProposalId ? {
+            activeProposalId: validActiveProposalId,
+            activeProposalPayload: editedPayloadById[validActiveProposalId] || currentActiveProposal?.proposed_payload,
+          } : {}),
           ...(historyPayload.length ? { history: historyPayload } : {}),
           pageContext: { route: '/ai-assistant' },
         },
       );
+
+      let attachedProposalId: string | undefined;
+      if (res.proposal) {
+        upsertProposal(res.proposal, res.suggestedFields);
+        if (res.proposal.status === 'draft') {
+          setActiveProposalId(res.proposal.id);
+        }
+        // Only attach a new inline card in the message when creating a new draft; updates modify the existing inline card in place
+        if (res.mode === 'proposal' || !inlineProposalIds.has(res.proposal.id)) {
+          attachedProposalId = res.proposal.id;
+        }
+      }
+
       const shownModel = res.routedModel && res.routedModel !== res.model ? `${res.model} -> ${res.routedModel}` : res.model;
       const timing = res.latencyMs ? ` · ${res.latencyMs}ms` : '';
+      const meta = res.usage?.totalTokens || res.provider !== 'policy_guard'
+        ? `${res.provider} · ${shownModel} · ${res.usage?.totalTokens ?? 0} tokens${timing}`
+        : undefined;
+
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           role: 'assistant',
           text: res.answer,
-          meta: `${res.provider} · ${shownModel} · ${res.usage.totalTokens} tokens${timing}`,
+          entityRefs: res.entityRefs,
+          proposalId: attachedProposalId,
+          suggestedFields: res.suggestedFields,
+          meta,
         },
       ]);
     } catch (err: any) {
@@ -287,6 +322,12 @@ export default function AiAssistant() {
     void submitQuestion(question);
   };
 
+  // Proposals not already rendered inline in the current chat thread (e.g. previous sessions / direct form)
+  const standaloneProposals = useMemo(
+    () => proposals.filter((p) => !inlineProposalIds.has(p.id)).slice(0, 6),
+    [proposals, inlineProposalIds],
+  );
+
   return (
     <div className="space-y-6">
       <PageMeta title={`${a.pageTitle} | Travline`} description={a.pageDescription} />
@@ -303,12 +344,24 @@ export default function AiAssistant() {
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{a.pageTitle}</h1>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{a.pageDescription}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {messages.length > 0 && (
-              <Button variant="outline" size="sm" onClick={() => setMessages([])}>
+              <Button variant="outline" size="sm" onClick={() => { setMessages([]); setActiveProposalId(null); }}>
                 {a.newChat}
               </Button>
             )}
+            <button
+              type="button"
+              onClick={() => setShowDiagnostics((v) => !v)}
+              aria-pressed={showDiagnostics}
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                showDiagnostics
+                  ? 'border-brand-500 bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300'
+                  : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300'
+              }`}
+            >
+              {a.diagnosticsToggle}
+            </button>
             <Badge color="info">{a.readOnlyBadge}</Badge>
           </div>
         </div>
@@ -354,13 +407,13 @@ export default function AiAssistant() {
             {a.quickPromptsLabel}
           </p>
           <div className="flex flex-wrap gap-2">
-            {a.quickPrompts.map((prompt, idx) => (
+            {(a.quickPrompts as string[]).map((prompt, idx) => (
               <button
                 key={idx}
                 type="button"
                 onClick={() => void submitQuestion(prompt)}
                 disabled={loading}
-                className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
+                className="rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-left text-xs font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700"
               >
                 {prompt}
               </button>
@@ -368,30 +421,60 @@ export default function AiAssistant() {
           </div>
         </div>
 
-        <div className="min-h-[260px] max-h-[460px] overflow-y-auto space-y-3 rounded-lg border border-gray-100 bg-gray-50/50 p-4 dark:border-gray-800 dark:bg-gray-950/40">
+        <div className="min-h-[280px] max-h-[580px] overflow-y-auto space-y-4 rounded-lg border border-gray-100 bg-gray-50/50 p-4 dark:border-gray-800 dark:bg-gray-950/40">
           {messages.length === 0 ? (
             <div className="py-12 text-center">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{a.emptyTitle}</h2>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{a.emptyDescription}</p>
             </div>
           ) : (
-            messages.map((m) => (
-              <div
-                key={m.id}
-                className={`rounded-lg p-3.5 text-sm ${
-                  m.role === 'user'
-                    ? 'ml-auto max-w-[85%] bg-brand-600 text-white'
-                    : m.role === 'error'
-                    ? 'border border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-300'
-                    : 'mr-auto max-w-[90%] border border-gray-200 bg-white text-gray-800 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200'
-                }`}
-              >
-                <p className="whitespace-pre-wrap">{m.text}</p>
-                {m.meta && <p className="mt-2 text-[11px] text-gray-400">{m.meta}</p>}
-              </div>
-            ))
+            messages.map((m) => {
+              const linkedProposal = m.proposalId ? proposalsById.get(m.proposalId) : undefined;
+              return (
+                <div key={m.id} className="space-y-2.5">
+                  <div
+                    className={`rounded-xl p-3.5 text-sm ${
+                      m.role === 'user'
+                        ? 'ml-auto max-w-[85%] bg-brand-600 text-white'
+                        : m.role === 'error'
+                        ? 'border border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-300'
+                        : 'mr-auto max-w-[95%] border border-gray-200 bg-white text-gray-800 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-200'
+                    }`}
+                  >
+                    {m.role === 'assistant' ? (
+                      <AiMarkdown content={m.text} entityRefs={m.entityRefs} />
+                    ) : (
+                      <p className="whitespace-pre-wrap">{m.text}</p>
+                    )}
+                    {showDiagnostics && m.meta && (
+                      <p data-testid="ai-diagnostics-meta" className="mt-2 border-t border-gray-100 pt-1.5 font-mono text-[11px] text-gray-400 dark:border-gray-800">
+                        {m.meta}
+                      </p>
+                    )}
+                  </div>
+
+                  {linkedProposal && (
+                    <ProposalCard
+                      proposal={linkedProposal}
+                      payload={editedPayloadById[linkedProposal.id] || linkedProposal.proposed_payload || {}}
+                      busy={proposalBusy}
+                      showDiagnostics={showDiagnostics}
+                      packages={packages}
+                      suggestedFields={m.suggestedFields || suggestedFieldsById[linkedProposal.id] || []}
+                      onChangePayload={(next) => {
+                        setEditedPayloadById((prev) => ({ ...prev, [linkedProposal.id]: next }));
+                        if (linkedProposal.status === 'draft') setActiveProposalId(linkedProposal.id);
+                      }}
+                      onConfirm={(prop, payload) => void handleConfirmProposal(prop, payload)}
+                      onReject={(prop) => void handleRejectProposal(prop)}
+                    />
+                  )}
+                </div>
+              );
+            })
           )}
           {loading && <p className="text-xs text-gray-500">{a.thinking}</p>}
+          <div ref={chatEndRef} />
         </div>
 
         {noProvider && (
@@ -431,11 +514,11 @@ export default function AiAssistant() {
             aria-label={a.actionTypeLabel}
             className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
           >
+            <option value="create_package_draft">{a.actionTypes.create_package_draft}</option>
+            <option value="create_departure_draft">{a.actionTypes.create_departure_draft}</option>
             <option value="create_inquiry">{a.actionTypes.create_inquiry}</option>
             <option value="create_quotation_draft">{a.actionTypes.create_quotation_draft}</option>
             <option value="create_customer_draft">{a.actionTypes.create_customer_draft}</option>
-            <option value="create_package_draft">{a.actionTypes.create_package_draft}</option>
-            <option value="create_departure_draft">{a.actionTypes.create_departure_draft}</option>
           </select>
           <div className="flex-1">
             <Input
@@ -455,106 +538,29 @@ export default function AiAssistant() {
           </div>
         )}
 
-        <div className="space-y-3">
-          {proposals.slice(0, 8).map((p) => {
-            const payloadObj = editedPayloadById[p.id] || p.edited_payload || p.proposed_payload || {};
-            const missingSet = new Set(p.missing_fields || p.missingFields || []);
-            const showRaw = Boolean(rawJsonModeById[p.id]) || p.action_type === 'create_quotation_draft';
-            const scalarEntries = Object.entries(payloadObj).filter(([, v]) => !Array.isArray(v) && typeof v !== 'object');
-
-            return (
-              <div key={p.id} className="rounded-lg border border-gray-200 p-4 space-y-3 dark:border-gray-800">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-gray-900 dark:text-white">
-                      {a.actionTypes[p.action_type]}
-                    </span>
-                    <Badge size="sm" color={p.status === 'executed' ? 'success' : p.status === 'rejected' ? 'error' : 'warning'}>
-                      {p.status === 'executed' ? a.executedBadge : p.status === 'rejected' ? a.rejectedBadge : a.draftBadge}
-                    </Badge>
-                    {p.status === 'draft' && missingSet.size > 0 && (
-                      <Badge size="sm" color="warning">
-                        {a.missingFieldsWarning}: {Array.from(missingSet).join(', ')}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {p.status === 'draft' && p.action_type !== 'create_quotation_draft' && (
-                      <button
-                        type="button"
-                        onClick={() => setRawJsonModeById((prev) => ({ ...prev, [p.id]: !prev[p.id] }))}
-                        className="text-xs text-gray-500 hover:underline dark:text-gray-400"
-                      >
-                        {rawJsonModeById[p.id] ? a.structuredFormLabel : a.toggleJsonEditor}
-                      </button>
-                    )}
-                    {p.execution_result?.route && (
-                      <Link to={p.execution_result.route} className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400">
-                        {a.openCreatedRecord} →
-                      </Link>
-                    )}
-                  </div>
-                </div>
-
-                {showRaw ? (
-                  <textarea
-                    rows={5}
-                    disabled={p.status !== 'draft'}
-                    value={editedJsonById[p.id] ?? JSON.stringify(payloadObj, null, 2)}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setEditedJsonById((prev) => ({ ...prev, [p.id]: val }));
-                      try {
-                        const parsed = JSON.parse(val);
-                        setEditedPayloadById((prev) => ({ ...prev, [p.id]: parsed }));
-                      } catch {
-                        // Ignore intermediate invalid JSON while typing
-                      }
-                    }}
-                    className="w-full rounded-lg border border-gray-200 bg-gray-50 p-2.5 font-mono text-xs text-gray-800 dark:border-gray-800 dark:bg-gray-950 dark:text-gray-200"
-                  />
-                ) : (
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {scalarEntries.map(([fieldKey, fieldVal]) => {
-                      const isNumeric = ['durationDays', 'basePrice', 'maxParticipants', 'travelers', 'capacity'].includes(fieldKey);
-                      const isMissing = missingSet.has(fieldKey) && (fieldVal === null || fieldVal === undefined || fieldVal === '');
-                      return (
-                        <div key={fieldKey}>
-                          <label className="mb-1 block text-[11px] font-medium text-gray-600 dark:text-gray-400">
-                            {a.fieldLabels?.[fieldKey] || fieldKey}
-                            {isMissing && <span className="ml-1 text-amber-600">*</span>}
-                          </label>
-                          <input
-                            type={isNumeric ? 'number' : 'text'}
-                            disabled={p.status !== 'draft'}
-                            value={fieldVal === null || fieldVal === undefined ? '' : String(fieldVal)}
-                            onChange={(e) => updateProposalField(p.id, fieldKey, e.target.value, isNumeric)}
-                            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs dark:bg-gray-950 dark:text-gray-100 ${
-                              isMissing
-                                ? 'border-amber-400 bg-amber-50/40 dark:border-amber-500/50'
-                                : 'border-gray-200 bg-gray-50 dark:border-gray-800'
-                            }`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {p.status === 'draft' && (
-                  <div className="flex justify-end gap-2">
-                    <Button variant="outline" size="sm" color="error" disabled={proposalBusy} onClick={() => void handleRejectProposal(p)}>
-                      {a.rejectButton}
-                    </Button>
-                    <Button size="sm" disabled={proposalBusy} onClick={() => void handleConfirmProposal(p)}>
-                      {a.confirmExecuteButton}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+        {standaloneProposals.length === 0 ? (
+          <p className="text-xs text-gray-500 dark:text-gray-400">{a.noDraftsYet}</p>
+        ) : (
+          <div className="space-y-3">
+            {standaloneProposals.map((p) => (
+              <ProposalCard
+                key={p.id}
+                proposal={p}
+                payload={editedPayloadById[p.id] || p.proposed_payload || {}}
+                busy={proposalBusy}
+                showDiagnostics={showDiagnostics}
+                packages={packages}
+                suggestedFields={suggestedFieldsById[p.id] || []}
+                onChangePayload={(next) => {
+                  setEditedPayloadById((prev) => ({ ...prev, [p.id]: next }));
+                  if (p.status === 'draft') setActiveProposalId(p.id);
+                }}
+                onConfirm={(prop, payload) => void handleConfirmProposal(prop, payload)}
+                onReject={(prop) => void handleRejectProposal(prop)}
+              />
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

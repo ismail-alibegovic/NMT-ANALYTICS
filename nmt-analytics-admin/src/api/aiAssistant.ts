@@ -1,7 +1,37 @@
-import { get, post } from './client';
+import { get, patch, post } from './client';
+import type { VerifiedEntityRef } from '../components/ai/AiMarkdown';
+
+export type AiActionType =
+  | 'create_inquiry'
+  | 'create_quotation_draft'
+  | 'create_customer_draft'
+  | 'create_package_draft'
+  | 'create_departure_draft';
+
+export interface AiActionProposalDto {
+  id: string;
+  action_type: AiActionType;
+  status: 'draft' | 'executed' | 'rejected';
+  prompt: string;
+  proposed_payload: Record<string, any>;
+  edited_payload?: Record<string, any> | null;
+  missing_fields?: string[] | null;
+  missingFields?: string[];
+  fieldErrors?: Record<string, string>;
+  suggestedFields?: string[];
+  expires_at?: string | null;
+  execution_result?: { entityType: string; entityId: string; route: string } | null;
+  created_at: string;
+}
 
 export interface AiAssistantResponse {
+  mode?: 'answer' | 'proposal' | 'proposal_updated' | 'unsupported';
   answer: string;
+  entityRefs?: Record<string, VerifiedEntityRef>;
+  proposal?: AiActionProposalDto;
+  missingFields?: string[];
+  fieldErrors?: Record<string, string>;
+  suggestedFields?: string[];
   provider: string;
   model: string;
   routedModel?: string;
@@ -38,6 +68,8 @@ export async function askTravlineAssistant(
   options?: {
     providerId?: string;
     modelId?: string;
+    activeProposalId?: string;
+    activeProposalPayload?: Record<string, any>;
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     pageContext?: { route?: string; entityType?: string; entityId?: string };
   },
@@ -49,6 +81,8 @@ export async function askTravlineAssistant(
       locale,
       ...(options?.providerId ? { providerId: options.providerId } : {}),
       ...(options?.modelId ? { modelId: options.modelId } : {}),
+      ...(options?.activeProposalId ? { activeProposalId: options.activeProposalId } : {}),
+      ...(options?.activeProposalPayload ? { activeProposalPayload: options.activeProposalPayload } : {}),
       ...(options?.history?.length ? { history: options.history } : {}),
       ...(options?.pageContext ? { pageContext: options.pageContext } : {}),
     },
@@ -60,27 +94,6 @@ export async function askTravlineAssistant(
 export async function getExecutiveSignals(): Promise<{ generatedAt: string; signals: ExecutiveSignalItem[] }> {
   const { data } = await get<{ generatedAt: string; signals: ExecutiveSignalItem[] }>('/ai/signals');
   return data;
-}
-
-export type AiActionType =
-  | 'create_inquiry'
-  | 'create_quotation_draft'
-  | 'create_customer_draft'
-  | 'create_package_draft'
-  | 'create_departure_draft';
-
-export interface AiActionProposalDto {
-  id: string;
-  action_type: AiActionType;
-  status: 'draft' | 'executed' | 'rejected';
-  prompt: string;
-  proposed_payload: Record<string, any>;
-  edited_payload?: Record<string, any> | null;
-  missing_fields?: string[] | null;
-  missingFields?: string[];
-  expires_at?: string | null;
-  execution_result?: { entityType: string; entityId: string; route: string } | null;
-  created_at: string;
 }
 
 export async function listAiProposals(): Promise<AiActionProposalDto[]> {
@@ -105,6 +118,21 @@ export async function createAiProposal(
     },
     AI_CHAT_TIMEOUT,
   );
+  return data;
+}
+
+export async function patchAiProposal(
+  id: string,
+  payload: {
+    editedPayload?: Record<string, any>;
+    instruction?: string;
+    currentPayload?: Record<string, any>;
+    locale?: 'bs' | 'en';
+    providerId?: string;
+    modelId?: string;
+  },
+): Promise<AiActionProposalDto> {
+  const { data } = await patch<AiActionProposalDto>(`/ai/proposals/${id}`, payload, AI_CHAT_TIMEOUT);
   return data;
 }
 

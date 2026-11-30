@@ -86,13 +86,17 @@ describe('M8 Executive Signals', () => {
 
     const res = await request(app).get('/api/ai/signals');
     expect(res.status).toBe(200);
-    expect(res.body.signals).toHaveLength(3);
+    expect(res.body.signals).toHaveLength(5);
     const lowOcc = res.body.signals.find((s: any) => s.key === 'low_occupancy_departures');
     const openBal = res.body.signals.find((s: any) => s.key === 'open_balance_reservations');
     const stale = res.body.signals.find((s: any) => s.key === 'stale_inquiries');
+    const missingSeat = res.body.signals.find((s: any) => s.key === 'missing_seat_assignments');
+    const missingRoom = res.body.signals.find((s: any) => s.key === 'missing_room_assignments');
     expect(lowOcc.count).toBe(1);
     expect(lowOcc.items[0].occupancyPct).toBe(10);
     expect(openBal.count).toBe(1);
     expect(stale.count).toBe(1);
+    expect(missingSeat).toBeDefined();
+    expect(missingRoom).toBeDefined();
   });
 });
