@@ -33,6 +33,7 @@ export type AuditEntity =
   | 'sub_agent'
   | 'ai_provider'
   | 'ai_action_proposal'
+  | 'ai_conversation'
   | 'excursion_passenger'
   | 'package_service'
   | 'hotel'

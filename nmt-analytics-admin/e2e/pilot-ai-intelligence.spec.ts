@@ -103,18 +103,19 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     await page.getByRole('button', { name: 'Run' }).click();
     await expect(page.getByText(/TRAVLINE_PLAYGROUND_OK/i).first()).toBeVisible({ timeout: 55_000 });
 
-    // 5. Open Travline AI Assistant via Sidebar & verify no 404
+    // 5. Open Travline AI Assistant via Sidebar & verify redesigned workspace (no manual drafts dropdown)
     const sidebarAiLink = page.locator('a[href="/ai-assistant"]').first();
     await expect(sidebarAiLink).toBeVisible();
     await sidebarAiLink.click();
     await expect(page).toHaveURL(/\/ai-assistant$/);
-    await expect(page.getByRole('heading', { level: 1, name: /Travline AI/i })).toBeVisible();
+    await expect(page.getByTestId('ai-full-workspace')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: /Action type|Tip akcije/i })).toHaveCount(0);
 
     // 6. Ask a real grounded business question and verify safe Markdown + no raw <think> or Diagnostics clutter by default
     const chatInput = page.getByPlaceholder(/Ask a question or describe an action|Postavite pitanje ili opišite radnju/i);
     await chatInput.fill('What are our upcoming departures and available seat capacities?');
     await page.getByRole('button', { name: /^(Send|Pošalji)$/i }).click();
-    const chatThread = page.locator('.min-h-\\[280px\\]');
+    const chatThread = page.getByTestId('ai-conversation-thread');
     await expect(chatThread.locator('.mr-auto').first()).toBeVisible({ timeout: 60_000 });
 
     const bodyText = await page.locator('body').innerText();
@@ -160,8 +161,9 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     await expect(page).toHaveURL(new RegExp(href!.replace(/\//g, '\\/')));
     await expect(page.getByText(new RegExp(`Dubrovnik NYE E2E ${uniqueSuffix}`, 'i')).first()).toBeVisible({ timeout: 15_000 });
 
-    // 8. Check /dashboard Executive Signals
+    // 8. Check /dashboard Travline Intelligence & Executive Signals
     await page.goto('/dashboard', { waitUntil: 'networkidle' });
+    await expect(page.getByTestId('dashboard-intelligence-card')).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/Executive & Operational Signals/i)).toBeVisible({ timeout: 15_000 });
 
     expect(serverErrors, `Unexpected HTTP 5xx API responses: ${JSON.stringify(serverErrors)}`).toEqual([]);

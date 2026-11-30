@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
 import OnboardingChecklist from "../../components/common/OnboardingChecklist";
 import ExecutiveSignalsCard from "../../components/dashboard/ExecutiveSignalsCard";
+import DashboardIntelligenceCard from "../../components/dashboard/DashboardIntelligenceCard";
 import { getRevenueSeries, getBookingsSeries, DataPoint } from "../../api/metrics";
 import { getAnalyticsOverview, AnalyticsOverview, getDashboardStats, DashboardStats } from "../../api/analytics";
 import { downloadAllData } from "../../api/export";
@@ -183,6 +184,8 @@ export default function Home() {
           )}
         </div>
       </div>
+
+      {!upgradeRequired && <DashboardIntelligenceCard variant="dashboard" />}
 
       {isManagerPlus && !upgradeRequired && <ExecutiveSignalsCard />}
 

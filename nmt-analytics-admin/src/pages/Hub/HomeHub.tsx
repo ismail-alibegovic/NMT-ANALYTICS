@@ -1,4 +1,5 @@
 import QuickStart from "../../components/hub/QuickStart";
+import DashboardIntelligenceCard from "../../components/dashboard/DashboardIntelligenceCard";
 import { useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { Link } from "react-router";
@@ -640,6 +641,8 @@ const HomeHub: React.FC = () => {
               <ArrowRightIcon className="size-3.5 -translate-x-1 opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
             </button>
           </header>
+
+          <DashboardIntelligenceCard variant="hub" />
 
           {showFinance && availableCurrencies.length > 1 && (
             <div className="mb-4 flex flex-wrap items-center gap-2">

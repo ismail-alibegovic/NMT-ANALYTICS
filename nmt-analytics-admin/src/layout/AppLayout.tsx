@@ -5,6 +5,8 @@ import AppHeader from "./AppHeader";
 import Backdrop from "./Backdrop";
 import AppSidebar from "./AppSidebar";
 import { QuickCreateProvider } from "../context/QuickCreateContext";
+import { GlobalAiProvider } from "../context/GlobalAiContext";
+import AiAssistantPanel from "../components/ai/AiAssistantPanel";
 
 const LayoutContent: React.FC = () => {
   const { isExpanded, isHovered, isMobileOpen, activeScope, setActiveScope } = useSidebar();
@@ -47,7 +49,10 @@ const AppLayout: React.FC = () => {
   return (
     <SidebarProvider>
       <QuickCreateProvider>
-        <LayoutContent />
+        <GlobalAiProvider>
+          <LayoutContent />
+          <AiAssistantPanel />
+        </GlobalAiProvider>
       </QuickCreateProvider>
     </SidebarProvider>
   );

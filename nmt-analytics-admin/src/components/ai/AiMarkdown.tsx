@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { useT } from '../../lib/i18n/context';
 
 export interface VerifiedEntityRef {
-  type: 'reservation' | 'departure' | 'package' | 'customer' | 'quotation';
+  type: 'reservation' | 'departure' | 'package' | 'customer' | 'quotation' | 'inquiry' | 'hotel' | 'itinerary';
   label: string;
   route: string;
 }
