@@ -114,7 +114,8 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     const chatInput = page.getByPlaceholder(/Ask a question or describe an action|Postavite pitanje ili opišite radnju/i);
     await chatInput.fill('What are our upcoming departures and available seat capacities?');
     await page.getByRole('button', { name: /^(Send|Pošalji)$/i }).click();
-    await expect(page.getByText(/Thinking|AI priprema/i)).not.toBeVisible({ timeout: 60_000 });
+    const chatThread = page.locator('.min-h-\\[280px\\]');
+    await expect(chatThread.locator('.mr-auto').first()).toBeVisible({ timeout: 60_000 });
 
     const bodyText = await page.locator('body').innerText();
     expect(bodyText).not.toContain('<think>');
@@ -127,7 +128,6 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     );
     await page.getByRole('button', { name: /^(Send|Pošalji)$/i }).click();
 
-    const chatThread = page.locator('.min-h-\\[280px\\]');
     const confirmBtn = chatThread.getByRole('button', { name: /Confirm & Execute|Potvrdi i izvrši/i }).first();
     await expect(confirmBtn).toBeVisible({ timeout: 60_000 });
 
@@ -160,8 +160,8 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     await expect(page).toHaveURL(new RegExp(href!.replace(/\//g, '\\/')));
     await expect(page.getByText(new RegExp(`Dubrovnik NYE E2E ${uniqueSuffix}`, 'i')).first()).toBeVisible({ timeout: 15_000 });
 
-    // 8. Check /home Executive Signals
-    await page.goto('/home', { waitUntil: 'networkidle' });
+    // 8. Check /dashboard Executive Signals
+    await page.goto('/dashboard', { waitUntil: 'networkidle' });
     await expect(page.getByText(/Executive & Operational Signals/i)).toBeVisible({ timeout: 15_000 });
 
     expect(serverErrors, `Unexpected HTTP 5xx API responses: ${JSON.stringify(serverErrors)}`).toEqual([]);
