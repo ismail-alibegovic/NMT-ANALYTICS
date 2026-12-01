@@ -190,7 +190,17 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
         baseUrl.includes('vercel.app') || baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
       if (isSafeStaging && !baseUrl.includes('app.travline')) {
         if (createdPackageId) {
-          await page.request.delete(`/api/packages/${createdPackageId}`).catch(() => undefined);
+          const token = await page.evaluate(() => localStorage.getItem('nmt_auth_token') || '').catch(() => '');
+          await page.request
+            .delete(`/api/packages/${createdPackageId}`, {
+              headers: {
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                ...(process.env.VERCEL_OIDC_TOKEN
+                  ? { 'x-vercel-trusted-oidc-idp-token': process.env.VERCEL_OIDC_TOKEN }
+                  : {}),
+              },
+            })
+            .catch(() => undefined);
         }
       }
     }

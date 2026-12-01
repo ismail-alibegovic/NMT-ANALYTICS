@@ -58,10 +58,19 @@ Deterministic proactive operational, financial, commercial, readiness, and brief
 - Explainable Departure Readiness Checklist (`nmt-analytics-api/src/lib/departureReadiness.ts` + `DepartureReadinessCard.tsx`) with applicable-only denominator and strict `not_ready` gating on required blockers.
 - Cached & deduplicated zero-LLM Daily Agency Briefing (`nmt-analytics-api/src/lib/dailyBriefing.ts`) with optional grounded AI summary and deterministic EN/BS fallback.
 - Dashboard Proactive Intelligence Center (`ExecutiveSignalsCard.tsx` + `DashboardIntelligenceCard.tsx`) and contextual banners (`ContextualSignalsBanner.tsx`) across `DepartureDetail`, `ReservationDetail`, `Hotels`, `UnifiedPayments`, and `Inquiries` (documented in `docs/M11_PROACTIVE_INTELLIGENCE.md`).
+- **Closure note (`docs/M10_M11_CLOSURE.md`):** Additive Staging migrations `20261201174515` (`ai_conversations`) and `20261201174551` (`proactive_signals_state`) applied and verified on `hlyqrwytlrimtrjncmez`; live conversation persistence across reloads/sessions and signal state/threshold persistence verified on Preview.
 
-Dependencies: 5 → 6 → 7 → 8 → 9 → 10 → 11. Milestones 2–4 are independent of the AI track and are executed first so that the AI answers about *verified* documentation and *consistent* financial definitions.
+## Milestone 12 — Intelligent Business Workflows — DONE
+Persistent, approval-gated workflow orchestration built atop M8–M11 (`docs/M12_WORKFLOWS.md`):
+- Additive Staging migration `20261201220000_ai_workflows.sql` (`ai_workflows`, `ai_workflow_steps`, `ai_workflow_approvals`, `ai_messages.workflow_id`) applied and verified with strict `org_id` + `auth.uid()` RLS.
+- Server-side workflow engine (`nmt-analytics-api/src/lib/workflowEngine.ts`) with explicit lifecycle states, SHA-256 approval hash binding & automatic revocation on input edits, optimistic locking, idempotency keys, partial-failure transparency, idempotent step retry, RBAC, and audit logs.
+- Six verified workflow templates (`nmt-analytics-api/src/lib/workflowTemplates.ts`): `departure_preparation`, `package_builder` (package -> departure chaining), `inquiry_to_quotation`, `reservation_processing`, `payment_followup` (currency-separated, manual-send-only), and `management_report` (with PII redaction and deterministic fallback).
+- Interactive `WorkflowCard.tsx` inside M10 Global Panel & `/ai-assistant`, compact Dashboard `ActiveWorkflowsCard.tsx`, natural-language workflow planning in `POST /api/ai/assistant`, M11 signal-to-workflow handoffs, EN/BS localization, `142/142` API & `91/91` Admin tests on Node v24.23.0, and `4/4` live Playwright E2E specs passing on Vercel Preview.
+
+Dependencies: 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12. Milestones 2–4 are independent of the AI track and are executed first so that the AI answers about *verified* documentation and *consistent* financial definitions.
 
 ## Update log
 - 2026-11-25 — M0–M8 completed locally and published to `origin/feat/travline-intelligence` via draft PR targeting `release/commercial-rc-2026-11-24`.
 - 2026-11-30 — Schema-driven M9 drafts, safe Markdown, empty-content recovery, and M10 application-wide Embedded AI experience implemented and verified.
 - 2026-12-01 — M10 Quality Gate (org-switch isolation, mobile trigger, single-line header button) and Milestone 11 Proactive Intelligence implemented and verified.
+- 2026-12-01 — M10/M11 Staging persistence closed (`docs/M10_M11_CLOSURE.md`), Node 24 LTS full baseline verified, and Milestone 12 Intelligent Business Workflows implemented & verified end-to-end (`docs/M12_WORKFLOWS.md`, `docs/COMMERCIAL_READINESS_CHECKLIST.md`).
