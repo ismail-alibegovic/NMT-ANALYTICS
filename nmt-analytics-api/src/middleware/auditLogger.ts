@@ -36,6 +36,7 @@ export type AuditEntity =
   | 'ai_conversation'
   | 'ai_signal'
   | 'ai_signal_settings'
+  | 'ai_workflow'
   | 'excursion_passenger'
   | 'package_service'
   | 'hotel'

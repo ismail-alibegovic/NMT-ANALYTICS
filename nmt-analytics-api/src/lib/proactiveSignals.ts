@@ -33,12 +33,22 @@ export interface SignalEntityRef {
 }
 
 export interface SignalRecommendedAction {
-  kind: 'open_entity' | 'ask_ai' | 'prepare_action';
+  kind: 'open_entity' | 'ask_ai' | 'prepare_action' | 'start_workflow';
   labelKey: string;
   route?: string;
   promptEn?: string;
   promptBs?: string;
   actionType?: string;
+  workflowTemplate?:
+    | 'departure_preparation'
+    | 'package_builder'
+    | 'inquiry_to_quotation'
+    | 'reservation_processing'
+    | 'payment_followup'
+    | 'management_report';
+  entityType?: string;
+  entityId?: string;
+  signalKey?: string;
 }
 
 export interface ProactiveSignal {
@@ -450,6 +460,12 @@ export function evaluateProactiveSignalsFromData(
             promptEn: 'Review all overdue installments grouped by currency and prioritize payment follow-ups.',
             promptBs: 'Pregledaj sve dospjele rate grupisane po valuti i predloži prioritete naplate.',
           },
+          {
+            kind: 'start_workflow',
+            labelKey: 'startPaymentWorkflow',
+            workflowTemplate: 'payment_followup',
+            signalKey: 'financial:overdue_installments:org',
+          },
         ],
         visibilityScope: 'manager',
       });
@@ -531,6 +547,12 @@ export function evaluateProactiveSignalsFromData(
             labelKey: 'investigateAi',
             promptEn: 'Summarize reservations departing within 14 days that still have unpaid balances.',
             promptBs: 'Sažmi rezervacije sa polaskom u narednih 14 dana koje imaju neplaćen bilans.',
+          },
+          {
+            kind: 'start_workflow',
+            labelKey: 'startPaymentWorkflow',
+            workflowTemplate: 'payment_followup',
+            signalKey: 'financial:unpaid_before_departure:org',
           },
         ],
         visibilityScope: 'manager',
@@ -875,6 +897,14 @@ export function evaluateProactiveSignalsFromData(
           promptEn: 'Summarize unresolved operational readiness blockers for departures in the next 14 days.',
           promptBs: 'Sažmi neriješene operativne blokere za polaske u narednih 14 dana.',
         },
+        {
+          kind: 'start_workflow',
+          labelKey: 'startDepartureWorkflow',
+          workflowTemplate: 'departure_preparation',
+          entityType: 'departure',
+          entityId: approachingBlockerDeps[0].id,
+          signalKey: 'operational:approaching_departure_blockers:org',
+        },
       ],
       visibilityScope: 'agent',
     });
@@ -1214,6 +1244,14 @@ export function evaluateProactiveSignalsFromData(
           labelKey: 'investigateAi',
           promptEn: 'Review stale inquiries waiting more than 3 days and recommend follow-up steps.',
           promptBs: 'Pregledaj upite na čekanju duže od 3 dana i predloži korake za kontakt.',
+        },
+        {
+          kind: 'start_workflow',
+          labelKey: 'startQuotationWorkflow',
+          workflowTemplate: 'inquiry_to_quotation',
+          entityType: 'inquiry',
+          entityId: staleInquiries[0].id,
+          signalKey: 'commercial:stale_inquiries:org',
         },
         {
           kind: 'prepare_action',

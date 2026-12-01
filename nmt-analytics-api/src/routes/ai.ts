@@ -14,6 +14,8 @@ import { hasAccess } from '../types/roles';
 import { type AiActionType, requiredRoleForAction } from '../lib/aiActionSchemas';
 import { resolveAuthorizedPageContext, buildVerifiedRichCards, type AiRichCard, type ResolvedPageContext, type VerifiedEntityRef } from '../lib/aiContextResolver';
 import { AiProposalError, generateAndSaveProposalDraft, updatePendingProposalDraft } from './aiActions';
+import { createWorkflow, WorkflowError } from '../lib/workflowEngine';
+import { WORKFLOW_TEMPLATES, type WorkflowTemplateKey } from '../lib/workflowTemplates';
 import { z } from 'zod';
 
 const router = Router();
@@ -498,6 +500,77 @@ function summarizeProposalReply(
     return header + followUp;
 }
 
+function detectWorkflowCreationIntent(
+    text: string,
+    pageContext?: { entityType?: string; entityId?: string },
+): { templateKey: WorkflowTemplateKey; inputs: Record<string, any> } | null {
+    const q = text.toLowerCase();
+    const uuidMatch = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    const contextEntityId = uuidMatch?.[0] || pageContext?.entityId || undefined;
+
+    if (/\b(management\s+report|executive\s+report|izvještaj\s+(za\s+)?menadžment|menadžerski\s+izvještaj|izvjestaj\s+(za\s+)?menadzment)\b/i.test(q)) {
+        const periodMatch = q.match(/\b(\d{1,3})\s*(?:days|day|dana|d)\b/i);
+        return {
+            templateKey: 'management_report',
+            inputs: { periodDays: periodMatch ? Number(periodMatch[1]) : 30, includeAiNarrative: true },
+        };
+    }
+
+    if (/\b(payment\s+follow-?up|payment\s+reminder\s+draft|overdue\s+installment\s+workflow|praćenje\s+naplate|pracenje\s+naplate|podsjetni[ck][ae]?\s+za\s+plaćanje|podsjetnik\s+naplate)\b/i.test(q)) {
+        return {
+            templateKey: 'payment_followup',
+            inputs: pageContext?.entityType === 'reservation' && contextEntityId ? { reservationId: contextEntityId } : {},
+        };
+    }
+
+    if (/\b(prepare\s+(this\s+|the\s+)?departure|departure\s+prep(?:aration)?(?:\s+workflow)?|pripremi\s+(ovaj\s+)?polazak|priprema\s+polaska)\b/i.test(q)) {
+        return {
+            templateKey: 'departure_preparation',
+            inputs: pageContext?.entityType === 'departure' && contextEntityId ? { departureId: contextEntityId } : (uuidMatch ? { departureId: uuidMatch[0] } : {}),
+        };
+    }
+
+    if (/\b(convert\s+(this\s+)?inquiry\s+to\s+quotation|inquiry\s+to\s+quotation|pretvori\s+upit\s+u\s+ponudu|izradi\s+ponudu\s+iz\s+upita)\b/i.test(q)) {
+        return {
+            templateKey: 'inquiry_to_quotation',
+            inputs: pageContext?.entityType === 'inquiry' && contextEntityId ? { inquiryId: contextEntityId } : (uuidMatch ? { inquiryId: uuidMatch[0] } : {}),
+        };
+    }
+
+    if (/\b(reservation\s+readiness|process\s+reservation\s+workflow|check\s+reservation\s+prerequisites|provjera\s+rezervacije|spremnost\s+rezervacije)\b/i.test(q)) {
+        return {
+            templateKey: 'reservation_processing',
+            inputs: pageContext?.entityType === 'departure' && contextEntityId ? { departureId: contextEntityId } : {},
+        };
+    }
+
+    if (/\b(package\s+and\s+departure|package\s+builder(?:\s+workflow)?|paket\s+i\s+polazak|kreator\s+paketa)\b/i.test(q)) {
+        return {
+            templateKey: 'package_builder',
+            inputs: { includeDeparture: true },
+        };
+    }
+
+    return null;
+}
+
+function summarizeWorkflowCreatedReply(workflow: any, locale: 'bs' | 'en'): string {
+    const desc = WORKFLOW_TEMPLATES[workflow.template_key as WorkflowTemplateKey];
+    const title = locale === 'bs' ? desc?.titleBs || workflow.title : desc?.titleEn || workflow.title;
+    const stepCount = Array.isArray(workflow.steps) ? workflow.steps.length : 0;
+    const missing = Array.isArray(workflow.missing_fields) ? workflow.missing_fields : [];
+    if (locale === 'bs') {
+        if (missing.length > 0) {
+            return `Pokrenuo sam tok rada **${title}** (${stepCount} koraka). Popunite nedostajuća polja (**${missing.join(', ')}**) u kartici ispod prije pregleda i izvršenja.`;
+        }
+        return `Pripremio sam tok rada **${title}** (${stepCount} koraka). Pregledajte plan ispod i potvrdite/izvršite korake kada budete spremni.`;
+    }
+    if (missing.length > 0) {
+        return `I started workflow **${title}** (${stepCount} steps). Please complete the required fields (**${missing.join(', ')}**) in the card below before reviewing and executing.`;
+    }
+    return `I prepared workflow **${title}** (${stepCount} steps). Review the structured steps below and approve or execute when ready.`;
+}
+
 function detectUnsupportedReservationDraft(text: string): boolean {
     const q = text.toLowerCase();
     return /\b(create|draft|prepare|make\s+a|make\s+an|napravi|kreiraj|pripremi)\b[\s\S]{0,60}\b(reservation|booking|rezervacij)\b/i.test(q)
@@ -543,9 +616,10 @@ async function persistConversationTurn(params: {
     richCards?: AiRichCard[];
     entityRefs?: Record<string, any>;
     proposalId?: string | null;
+    workflowId?: string | null;
     diagnostics?: Record<string, any>;
 }): Promise<string | null> {
-    const { orgId, userId, conversationId, question, answer, pageContext, richCards, entityRefs, proposalId, diagnostics } = params;
+    const { orgId, userId, conversationId, question, answer, pageContext, richCards, entityRefs, proposalId, workflowId, diagnostics } = params;
     if (!userId) return conversationId || null;
 
     try {
@@ -614,6 +688,7 @@ async function persistConversationTurn(params: {
                 structured_cards: richCards || [],
                 entity_refs: entityRefs || {},
                 proposal_id: proposalId || null,
+                workflow_id: workflowId || null,
                 diagnostics: diagnostics || null,
             },
         ]);
@@ -702,6 +777,63 @@ async function prepareAssistantTurn(
                 toolsUsed: [],
             },
         };
+    }
+
+    const detectedWorkflow = detectWorkflowCreationIntent(question, pageContext);
+    if (detectedWorkflow && userId) {
+        try {
+            const wfOut = await createWorkflow(
+                { orgId, userId, userRole, locale },
+                {
+                    templateKey: detectedWorkflow.templateKey,
+                    inputs: detectedWorkflow.inputs,
+                    conversationId: conversationId || null,
+                    entityType: pageContext?.entityType || null,
+                    entityId: pageContext?.entityId || null,
+                },
+            );
+            const answer = summarizeWorkflowCreatedReply(wfOut.workflow, locale);
+            const savedConvId = await persistConversationTurn({
+                orgId,
+                userId,
+                conversationId,
+                question,
+                answer,
+                pageContext,
+                workflowId: wfOut.workflow.id,
+                diagnostics: { provider: 'workflow_engine', model: detectedWorkflow.templateKey },
+            });
+            if (savedConvId && wfOut.workflow.conversation_id !== savedConvId) {
+                await supabaseAdmin
+                    .from('ai_workflows')
+                    .update({ conversation_id: savedConvId })
+                    .eq('id', wfOut.workflow.id)
+                    .eq('org_id', orgId);
+                wfOut.workflow.conversation_id = savedConvId;
+            }
+            return {
+                kind: 'immediate',
+                body: {
+                    mode: 'workflow',
+                    conversationId: savedConvId,
+                    answer,
+                    workflow: wfOut.workflow,
+                    entityRefs: {},
+                    richCards: [],
+                    provider: 'workflow_engine',
+                    model: detectedWorkflow.templateKey,
+                    usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
+                    groundedAt: new Date().toISOString(),
+                    roleScope: MANAGER_ROLES.has(userRole.toLowerCase()) ? 'full_financial' : 'operational',
+                    toolsUsed: [`workflow_${detectedWorkflow.templateKey}`],
+                },
+            };
+        } catch (wfErr: any) {
+            if (wfErr instanceof WorkflowError) {
+                throw new AiProposalError(wfErr.status, wfErr.code, wfErr.message, wfErr.details);
+            }
+            throw wfErr;
+        }
     }
 
     if (detectUnsupportedReservationDraft(question)) {

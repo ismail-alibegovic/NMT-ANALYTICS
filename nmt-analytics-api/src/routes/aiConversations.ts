@@ -74,7 +74,7 @@ router.get(
 
     const { data: messages, error: msgErr } = await supabaseAdmin
       .from('ai_messages')
-      .select('id, role, content, structured_cards, entity_refs, proposal_id, diagnostics, created_at')
+      .select('id, role, content, structured_cards, entity_refs, proposal_id, workflow_id, diagnostics, created_at')
       .eq('conversation_id', id)
       .eq('org_id', req.orgId!)
       .eq('user_id', userId)
@@ -98,10 +98,47 @@ router.get(
       }
     }
 
+    const workflowIds = Array.from(
+      new Set((messages || []).map((m: any) => m.workflow_id).filter((wid: any) => typeof wid === 'string' && UUID_RE.test(wid))),
+    );
+    const hydratedWorkflows: any[] = [];
+    if (workflowIds.length > 0) {
+      const { data: wfRows } = await supabaseAdmin
+        .from('ai_workflows')
+        .select('*')
+        .eq('org_id', req.orgId!)
+        .eq('created_by', userId)
+        .in('id', workflowIds);
+      const wfIdsFound = (wfRows || []).map((w: any) => w.id);
+      let stepsByWf: Record<string, any[]> = {};
+      if (wfIdsFound.length > 0) {
+        const { data: stepRows } = await supabaseAdmin
+          .from('ai_workflow_steps')
+          .select('*')
+          .eq('org_id', req.orgId!)
+          .in('workflow_id', wfIdsFound)
+          .order('step_order', { ascending: true });
+        for (const st of stepRows || []) {
+          const wId = (st as any).workflow_id;
+          stepsByWf[wId] = stepsByWf[wId] || [];
+          stepsByWf[wId].push(st);
+        }
+      }
+      for (const w of wfRows || []) {
+        const wSteps = stepsByWf[(w as any).id] || [];
+        hydratedWorkflows.push({
+          ...w,
+          steps: wSteps,
+          requiresApproval: wSteps.some((s: any) => Boolean(s.requires_approval)),
+        });
+      }
+    }
+
     return res.json({
       conversation: conv,
       messages: messages || [],
       proposals: Object.values(proposalsById),
+      workflows: hydratedWorkflows,
     });
   },
 );

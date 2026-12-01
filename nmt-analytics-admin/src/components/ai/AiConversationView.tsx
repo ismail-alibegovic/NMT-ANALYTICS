@@ -4,6 +4,7 @@ import AiMarkdown from './AiMarkdown';
 import AiRichCards from './AiRichCards';
 import AiSuggestedActions from './AiSuggestedActions';
 import ProposalCard from './ProposalCard';
+import WorkflowCard from './WorkflowCard';
 import { useGlobalAi } from '../../context/GlobalAiContext';
 import { useT } from '../../lib/i18n/context';
 
@@ -28,17 +29,28 @@ export default function AiConversationView({ compact = false, className = '' }: 
     confirmProposal,
     rejectProposal,
     proposalBusy,
+    workflowsById,
+    workflowBusy,
+    updateWorkflow,
+    approveWorkflow,
+    executeWorkflow,
+    retryWorkflow,
+    cancelWorkflow,
     packages,
     showDiagnostics,
   } = useGlobalAi();
 
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  // Only render a given proposal once in the thread, anchored to the latest message referencing it
+  // Only render a given proposal or workflow once in the thread, anchored to the latest message referencing it
   const latestMessageIdByProposalId = new Map<string, string>();
+  const latestMessageIdByWorkflowId = new Map<string, string>();
   for (const msg of messages) {
     if (msg.proposalId) {
       latestMessageIdByProposalId.set(msg.proposalId, msg.id);
+    }
+    if (msg.workflowId) {
+      latestMessageIdByWorkflowId.set(msg.workflowId, msg.id);
     }
   }
 
@@ -62,6 +74,8 @@ export default function AiConversationView({ compact = false, className = '' }: 
         messages.map((m) => {
           const linkedProposal = m.proposalId ? proposalsById.get(m.proposalId) : undefined;
           const showLinkedProposal = Boolean(linkedProposal && latestMessageIdByProposalId.get(linkedProposal.id) === m.id);
+          const linkedWorkflow = m.workflowId ? workflowsById?.get(m.workflowId) : undefined;
+          const showLinkedWorkflow = Boolean(linkedWorkflow && latestMessageIdByWorkflowId.get(linkedWorkflow.id) === m.id);
           return (
             <div key={m.id} className="space-y-2.5">
               <div
@@ -103,6 +117,17 @@ export default function AiConversationView({ compact = false, className = '' }: 
                   onChangePayload={(next) => updateProposalPayload(linkedProposal.id, next, linkedProposal.status === 'draft')}
                   onConfirm={(prop, payload) => void confirmProposal(prop, payload)}
                   onReject={(prop) => void rejectProposal(prop)}
+                />
+              )}
+              {showLinkedWorkflow && linkedWorkflow && (
+                <WorkflowCard
+                  workflow={linkedWorkflow}
+                  busy={workflowBusy}
+                  onUpdateInputs={updateWorkflow}
+                  onApprove={approveWorkflow}
+                  onExecute={executeWorkflow}
+                  onRetry={retryWorkflow}
+                  onCancel={cancelWorkflow}
                 />
               )}
             </div>

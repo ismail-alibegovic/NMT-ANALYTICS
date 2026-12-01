@@ -12,17 +12,25 @@ import { useApp } from './AppContext';
 import { useT } from '../lib/i18n/context';
 import { hasAccess } from '../types/roles';
 import {
+  approveAiWorkflow,
+  cancelAiWorkflow,
   confirmAiProposal,
+  createAiWorkflow,
   deleteAiConversation,
+  executeAiWorkflow,
   getAiConversation,
   listAiConversations,
   rejectAiProposal,
+  retryAiWorkflow,
   streamTravlineAssistant,
+  updateAiWorkflow,
   type AiActionProposalDto,
   type AiConversationSummary,
   type AiPageContext,
   type AiRichCard,
+  type AiWorkflowDto,
 } from '../api/aiAssistant';
+import type { StartWorkflowOptions } from './GlobalAiBridge';
 import {
   getOrgAiEntitlement,
   listPlatformAiModels,
@@ -62,6 +70,8 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const [suggestedFieldsById, setSuggestedFieldsById] = useState<Record<string, string[]>>({});
   const [activeProposalId, setActiveProposalId] = useState<string | null>(null);
   const [proposalBusy, setProposalBusy] = useState(false);
+  const [workflows, setWorkflows] = useState<AiWorkflowDto[]>([]);
+  const [workflowBusy, setWorkflowBusy] = useState(false);
   const [packages, setPackages] = useState<OrgPackageOption[]>([]);
 
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -96,6 +106,8 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
       setEditedPayloadById({});
       setSuggestedFieldsById({});
       setActiveProposalId(null);
+      setWorkflows([]);
+      setWorkflowBusy(false);
       setPackages([]);
       setNoProvider(false);
       setRegisteredOverride(null);
@@ -216,6 +228,24 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     return map;
   }, [proposals]);
 
+  const workflowsById = useMemo(() => {
+    const map = new Map<string, AiWorkflowDto>();
+    for (const w of workflows) map.set(w.id, w);
+    return map;
+  }, [workflows]);
+
+  const upsertWorkflow = useCallback((wf: AiWorkflowDto) => {
+    setWorkflows((prev) => {
+      const idx = prev.findIndex((x) => x.id === wf.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = wf;
+        return copy;
+      }
+      return [wf, ...prev];
+    });
+  }, []);
+
   const upsertProposal = useCallback((p: AiActionProposalDto, suggestedFields?: string[]) => {
     setProposals((prev) => {
       const idx = prev.findIndex((x) => x.id === p.id);
@@ -328,6 +358,9 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         if (res.proposal) {
           upsertProposal(res.proposal, res.suggestedFields);
         }
+        if (res.workflow) {
+          upsertWorkflow(res.workflow);
+        }
 
         const metaText = `${res.provider} / ${res.routedModel || res.model} · ${res.usage?.totalTokens ?? 0} tokens${
           res.latencyMs ? ` · ${res.latencyMs}ms` : ''
@@ -340,6 +373,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
           entityRefs: res.entityRefs || streamMeta.entityRefs,
           richCards: res.richCards || streamMeta.richCards,
           proposalId: res.proposal?.id,
+          workflowId: res.workflow?.id,
           suggestedFields: res.suggestedFields,
           meta: metaText,
           streaming: false,
@@ -387,6 +421,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
       selectedModelId,
       selectedProviderId,
       upsertProposal,
+      upsertWorkflow,
     ],
   );
 
@@ -408,6 +443,9 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         for (const p of detail.proposals || []) {
           upsertProposal(p);
         }
+        for (const w of detail.workflows || []) {
+          upsertWorkflow(w);
+        }
         setMessages(
           (detail.messages || []).map((m) => ({
             id: m.id,
@@ -416,6 +454,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
             entityRefs: m.entity_refs,
             richCards: m.structured_cards,
             proposalId: m.proposal_id || undefined,
+            workflowId: m.workflow_id || undefined,
             meta: m.diagnostics?.model
               ? `${m.diagnostics.provider || 'ai'} / ${m.diagnostics.routedModel || m.diagnostics.model} · ${m.diagnostics.usage?.totalTokens ?? 0} tokens${m.diagnostics.latencyMs ? ` · ${m.diagnostics.latencyMs}ms` : ''}`
               : undefined,
@@ -427,7 +466,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     },
-    [abortStream, upsertProposal],
+    [abortStream, upsertProposal, upsertWorkflow],
   );
 
   const removeConversation = useCallback(
@@ -477,6 +516,146 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     [upsertProposal],
   );
 
+  const startWorkflow = useCallback(
+    async (opts: StartWorkflowOptions): Promise<AiWorkflowDto | null> => {
+      if (!canUseAi) return null;
+      if (opts.openPanel !== false) setIsPanelOpen(true);
+      setWorkflowBusy(true);
+      try {
+        const res = await createAiWorkflow({
+          templateKey: opts.templateKey,
+          inputs: opts.inputs,
+          conversationId: activeConversationId,
+          entityType: opts.entityType,
+          entityId: opts.entityId,
+          signalKey: opts.signalKey,
+          locale: lang === 'en' ? 'en' : 'bs',
+        });
+        upsertWorkflow(res.workflow);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `wf-${res.workflow.id}-${Date.now()}`,
+            role: 'assistant',
+            text: res.workflow.title,
+            workflowId: res.workflow.id,
+          },
+        ]);
+        return res.workflow;
+      } catch (err: any) {
+        const msg = err?.message || err?.response?.data?.message || a.genericError;
+        setMessages((prev) => [...prev, { id: `wferr-${Date.now()}`, role: 'error', text: msg }]);
+        return null;
+      } finally {
+        setWorkflowBusy(false);
+      }
+    },
+    [a.genericError, activeConversationId, canUseAi, lang, upsertWorkflow],
+  );
+
+  const openExistingWorkflow = useCallback(
+    (wf: AiWorkflowDto) => {
+      if (!canUseAi) return;
+      upsertWorkflow(wf);
+      setIsPanelOpen(true);
+      setMessages((prev) => {
+        if (prev.some((m) => m.workflowId === wf.id)) return prev;
+        return [
+          ...prev,
+          {
+            id: `wf-resume-${wf.id}-${Date.now()}`,
+            role: 'assistant',
+            text: wf.title,
+            workflowId: wf.id,
+          },
+        ];
+      });
+    },
+    [canUseAi, upsertWorkflow],
+  );
+
+  const updateWorkflow = useCallback(
+    async (workflowId: string, inputs: Record<string, any>, expectedVersion?: number): Promise<AiWorkflowDto | null> => {
+      setWorkflowBusy(true);
+      try {
+        const updated = await updateAiWorkflow(workflowId, {
+          inputs,
+          expectedVersion,
+          locale: lang === 'en' ? 'en' : 'bs',
+        });
+        upsertWorkflow(updated);
+        return updated;
+      } finally {
+        setWorkflowBusy(false);
+      }
+    },
+    [lang, upsertWorkflow],
+  );
+
+  const approveWorkflowAction = useCallback(
+    async (workflow: AiWorkflowDto, note?: string): Promise<AiWorkflowDto | null> => {
+      setWorkflowBusy(true);
+      try {
+        const updated = await approveAiWorkflow(workflow.id, {
+          proposalVersion: workflow.proposal_version,
+          approvalHash: workflow.approval_hash,
+          note,
+          locale: lang === 'en' ? 'en' : 'bs',
+        });
+        upsertWorkflow(updated);
+        return updated;
+      } finally {
+        setWorkflowBusy(false);
+      }
+    },
+    [lang, upsertWorkflow],
+  );
+
+  const executeWorkflowAction = useCallback(
+    async (workflowId: string): Promise<AiWorkflowDto | null> => {
+      setWorkflowBusy(true);
+      try {
+        const updated = await executeAiWorkflow(workflowId, lang === 'en' ? 'en' : 'bs');
+        upsertWorkflow(updated);
+        return updated;
+      } finally {
+        setWorkflowBusy(false);
+      }
+    },
+    [lang, upsertWorkflow],
+  );
+
+  const retryWorkflowAction = useCallback(
+    async (workflowId: string): Promise<AiWorkflowDto | null> => {
+      setWorkflowBusy(true);
+      try {
+        const updated = await retryAiWorkflow(workflowId, lang === 'en' ? 'en' : 'bs');
+        upsertWorkflow(updated);
+        return updated;
+      } finally {
+        setWorkflowBusy(false);
+      }
+    },
+    [lang, upsertWorkflow],
+  );
+
+  const cancelWorkflowAction = useCallback(
+    async (workflowId: string, note?: string): Promise<AiWorkflowDto | null> => {
+      setWorkflowBusy(true);
+      try {
+        const updated = await cancelAiWorkflow(workflowId, {
+          note,
+          locale: lang === 'en' ? 'en' : 'bs',
+        });
+        upsertWorkflow(updated);
+        return updated;
+      } finally {
+        setWorkflowBusy(false);
+      }
+    },
+    [lang, upsertWorkflow],
+  );
+
   const selectProvider = useCallback(
     (id: string) => {
       setSelectedProviderId(id);
@@ -519,6 +698,15 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     updateProposalPayload,
     confirmProposal,
     rejectProposal,
+    workflowsById,
+    workflowBusy,
+    startWorkflow,
+    openExistingWorkflow,
+    updateWorkflow,
+    approveWorkflow: approveWorkflowAction,
+    executeWorkflow: executeWorkflowAction,
+    retryWorkflow: retryWorkflowAction,
+    cancelWorkflow: cancelWorkflowAction,
     packages,
     showDiagnostics,
     setShowDiagnostics,

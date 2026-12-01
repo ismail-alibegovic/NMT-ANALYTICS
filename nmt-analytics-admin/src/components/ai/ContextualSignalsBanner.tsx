@@ -94,6 +94,8 @@ export default function ContextualSignalsBanner({
         {signals.map((sig) => {
           const title = signalTitles[sig.signalType] || sig.title;
           const askAction = sig.recommendedActions.find((a) => a.kind === 'ask_ai' || a.kind === 'prepare_action');
+          const workflowAction = sig.recommendedActions.find((a) => a.kind === 'start_workflow');
+          const workflowLabels = ((t as any).aiWorkflows?.signalActions || {}) as Record<string, string>;
           const primaryLink = sig.entityRefs[0]?.route || sig.recommendedActions.find((a) => a.kind === 'open_entity')?.route;
           const prompt = lang === 'en' ? askAction?.promptEn : askAction?.promptBs;
           const showEv = expandedEvidence === sig.id;
@@ -132,6 +134,23 @@ export default function ContextualSignalsBanner({
                   >
                     {showEv ? p.hideEvidence || 'Hide evidence' : p.viewEvidence || 'Evidence'}
                   </button>
+                  {ai?.canUseAi && workflowAction?.workflowTemplate && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void ai.startWorkflow({
+                          templateKey: workflowAction.workflowTemplate!,
+                          entityType: workflowAction.entityType || null,
+                          entityId: workflowAction.entityId || sig.entityRefs[0]?.id || null,
+                          signalKey: workflowAction.signalKey || sig.id,
+                          openPanel: true,
+                        })
+                      }
+                      className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+                    >
+                      {workflowLabels[workflowAction.labelKey] || 'Workflow'}
+                    </button>
+                  )}
                   {ai?.canUseAi && prompt && (
                     <button
                       type="button"

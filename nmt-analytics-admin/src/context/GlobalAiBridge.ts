@@ -1,5 +1,12 @@
 import { createContext, useContext, useEffect } from 'react';
-import type { AiActionProposalDto, AiConversationSummary, AiPageContext, AiRichCard } from '../api/aiAssistant';
+import type {
+  AiActionProposalDto,
+  AiConversationSummary,
+  AiPageContext,
+  AiRichCard,
+  AiWorkflowDto,
+  AiWorkflowTemplateKey,
+} from '../api/aiAssistant';
 import type { AiModelDto, AiProviderDto } from '../api/aiProviders';
 import type { VerifiedEntityRef } from '../components/ai/AiMarkdown';
 import type { OrgPackageOption } from '../components/ai/ProposalCard';
@@ -11,9 +18,19 @@ export interface AiChatMessage {
   entityRefs?: Record<string, VerifiedEntityRef>;
   richCards?: AiRichCard[];
   proposalId?: string;
+  workflowId?: string;
   suggestedFields?: string[];
   meta?: string;
   streaming?: boolean;
+}
+
+export interface StartWorkflowOptions {
+  templateKey: AiWorkflowTemplateKey;
+  inputs?: Record<string, any>;
+  entityType?: string | null;
+  entityId?: string | null;
+  signalKey?: string | null;
+  openPanel?: boolean;
 }
 
 export interface GlobalAiContextValue {
@@ -49,6 +66,15 @@ export interface GlobalAiContextValue {
   updateProposalPayload: (proposalId: string, next: Record<string, any>, isDraft: boolean) => void;
   confirmProposal: (proposal: AiActionProposalDto, editedPayload: Record<string, any>) => Promise<void>;
   rejectProposal: (proposal: AiActionProposalDto) => Promise<void>;
+  workflowsById: Map<string, AiWorkflowDto>;
+  workflowBusy: boolean;
+  startWorkflow: (opts: StartWorkflowOptions) => Promise<AiWorkflowDto | null>;
+  openExistingWorkflow: (workflow: AiWorkflowDto) => void;
+  updateWorkflow: (workflowId: string, inputs: Record<string, any>, expectedVersion?: number) => Promise<AiWorkflowDto | null>;
+  approveWorkflow: (workflow: AiWorkflowDto, note?: string) => Promise<AiWorkflowDto | null>;
+  executeWorkflow: (workflowId: string) => Promise<AiWorkflowDto | null>;
+  retryWorkflow: (workflowId: string) => Promise<AiWorkflowDto | null>;
+  cancelWorkflow: (workflowId: string, note?: string) => Promise<AiWorkflowDto | null>;
   packages: OrgPackageOption[];
   showDiagnostics: boolean;
   setShowDiagnostics: (next: boolean) => void;

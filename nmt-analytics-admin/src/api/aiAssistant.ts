@@ -102,14 +102,102 @@ export interface AiActionProposalDto {
   created_at: string;
 }
 
+export type AiWorkflowTemplateKey =
+  | 'departure_preparation'
+  | 'package_builder'
+  | 'inquiry_to_quotation'
+  | 'reservation_processing'
+  | 'payment_followup'
+  | 'management_report';
+
+export type AiWorkflowStatus =
+  | 'draft'
+  | 'awaiting_information'
+  | 'ready_for_review'
+  | 'awaiting_approval'
+  | 'running'
+  | 'blocked'
+  | 'partially_completed'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface AiWorkflowFieldDescriptor {
+  key: string;
+  labelEn: string;
+  labelBs: string;
+  type: 'text' | 'number' | 'date' | 'select' | 'boolean' | 'textarea';
+  required?: boolean;
+  options?: string[];
+}
+
+export interface AiWorkflowTemplateDescriptor {
+  key: AiWorkflowTemplateKey;
+  version: number;
+  minRole: 'agent' | 'manager';
+  titleEn: string;
+  titleBs: string;
+  descriptionEn: string;
+  descriptionBs: string;
+  allowedOperations: string[];
+  editableFields: AiWorkflowFieldDescriptor[];
+  permitted?: boolean;
+}
+
+export interface AiWorkflowStepDto {
+  id: string;
+  workflow_id: string;
+  step_key: string;
+  step_order: number;
+  title: string;
+  step_type: 'read_check' | 'draft_content' | 'mutation_proposal' | 'report';
+  operation_key: string;
+  depends_on: string[];
+  requires_approval: boolean;
+  status: string;
+  input_payload: Record<string, any>;
+  output_payload?: Record<string, any> | null;
+  error_message?: string | null;
+  executed_at?: string | null;
+}
+
+export interface AiWorkflowDto {
+  id: string;
+  template_key: AiWorkflowTemplateKey;
+  template_version: number;
+  title: string;
+  status: AiWorkflowStatus;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  signal_key?: string | null;
+  conversation_id?: string | null;
+  inputs_json: Record<string, any>;
+  plan_json: Record<string, any>;
+  missing_fields: string[];
+  proposal_version: number;
+  approval_hash: string;
+  version: number;
+  result_summary?: Record<string, any> | null;
+  error_message?: string | null;
+  created_at: string;
+  updated_at: string;
+  expires_at?: string;
+  steps: AiWorkflowStepDto[];
+  approvals?: Array<{ id: string; decision: string; proposal_version: number; created_at: string }>;
+  approvedForCurrentVersion?: boolean;
+  requiresApproval?: boolean;
+  templateMeta?: AiWorkflowTemplateDescriptor;
+}
+
 export interface AiAssistantResponse {
-  mode?: 'answer' | 'proposal' | 'proposal_updated' | 'unsupported';
+  mode?: 'answer' | 'proposal' | 'proposal_updated' | 'workflow' | 'unsupported';
   conversationId?: string | null;
   resolvedContext?: AiPageContext;
   answer: string;
   entityRefs?: Record<string, VerifiedEntityRef>;
   richCards?: AiRichCard[];
   proposal?: AiActionProposalDto;
+  workflow?: AiWorkflowDto;
   missingFields?: string[];
   fieldErrors?: Record<string, string>;
   suggestedFields?: string[];
@@ -147,6 +235,7 @@ export interface AiConversationMessage {
   structured_cards?: AiRichCard[];
   entity_refs?: Record<string, VerifiedEntityRef>;
   proposal_id?: string | null;
+  workflow_id?: string | null;
   diagnostics?: Record<string, any> | null;
   created_at: string;
 }
@@ -155,6 +244,7 @@ export interface AiConversationDetail {
   conversation: AiConversationSummary;
   messages: AiConversationMessage[];
   proposals: AiActionProposalDto[];
+  workflows?: AiWorkflowDto[];
 }
 
 export type ExecutiveSignalCategory =
@@ -425,12 +515,16 @@ export interface ProactiveSignalDto {
   evidence: Record<string, any>;
   detectedAt: string;
   recommendedActions: Array<{
-    kind: 'open_entity' | 'ask_ai' | 'prepare_action';
+    kind: 'open_entity' | 'ask_ai' | 'prepare_action' | 'start_workflow';
     labelKey: string;
     route?: string;
     promptEn?: string;
     promptBs?: string;
     actionType?: string;
+    workflowTemplate?: AiWorkflowTemplateKey;
+    entityType?: string;
+    entityId?: string;
+    signalKey?: string;
   }>;
   resolutionStatus: ProactiveSignalResolutionStatus;
   snoozedUntil: string | null;
@@ -573,4 +667,67 @@ export async function generateBriefingNarrative(locale: 'en' | 'bs'): Promise<{
     briefing: DailyBriefingResponse;
   }>('/ai/briefing/narrative', { locale }, AI_CHAT_TIMEOUT);
   return data;
+}
+
+export async function listAiWorkflowTemplates(): Promise<AiWorkflowTemplateDescriptor[]> {
+  const { data } = await get<{ templates: AiWorkflowTemplateDescriptor[] }>('/ai/workflows/templates');
+  return Array.isArray(data?.templates) ? data.templates : [];
+}
+
+export async function listAiWorkflows(params?: { status?: string; limit?: number }): Promise<AiWorkflowDto[]> {
+  const { data } = await get<{ workflows: AiWorkflowDto[] }>('/ai/workflows', { params });
+  return Array.isArray(data?.workflows) ? data.workflows : [];
+}
+
+export async function createAiWorkflow(payload: {
+  templateKey: AiWorkflowTemplateKey;
+  inputs?: Record<string, any>;
+  conversationId?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  signalKey?: string | null;
+  idempotencyKey?: string | null;
+  locale?: 'en' | 'bs';
+}): Promise<{ workflow: AiWorkflowDto; idempotentReplay: boolean }> {
+  const { data } = await post<{ workflow: AiWorkflowDto; idempotentReplay: boolean }>('/ai/workflows', payload);
+  return data;
+}
+
+export async function getAiWorkflow(workflowId: string): Promise<AiWorkflowDto> {
+  const { data } = await get<{ workflow: AiWorkflowDto }>(`/ai/workflows/${workflowId}`);
+  return data.workflow;
+}
+
+export async function updateAiWorkflow(
+  workflowId: string,
+  payload: { inputs: Record<string, any>; expectedVersion?: number; locale?: 'en' | 'bs' },
+): Promise<AiWorkflowDto> {
+  const { data } = await patch<{ workflow: AiWorkflowDto }>(`/ai/workflows/${workflowId}`, payload);
+  return data.workflow;
+}
+
+export async function approveAiWorkflow(
+  workflowId: string,
+  payload: { proposalVersion: number; approvalHash: string; note?: string; locale?: 'en' | 'bs' },
+): Promise<AiWorkflowDto> {
+  const { data } = await post<{ workflow: AiWorkflowDto }>(`/ai/workflows/${workflowId}/approve`, payload);
+  return data.workflow;
+}
+
+export async function executeAiWorkflow(workflowId: string, locale: 'en' | 'bs' = 'bs'): Promise<AiWorkflowDto> {
+  const { data } = await post<{ workflow: AiWorkflowDto }>(`/ai/workflows/${workflowId}/execute`, { locale }, AI_CHAT_TIMEOUT);
+  return data.workflow;
+}
+
+export async function retryAiWorkflow(workflowId: string, locale: 'en' | 'bs' = 'bs'): Promise<AiWorkflowDto> {
+  const { data } = await post<{ workflow: AiWorkflowDto }>(`/ai/workflows/${workflowId}/retry`, { locale }, AI_CHAT_TIMEOUT);
+  return data.workflow;
+}
+
+export async function cancelAiWorkflow(
+  workflowId: string,
+  payload?: { note?: string; locale?: 'en' | 'bs' },
+): Promise<AiWorkflowDto> {
+  const { data } = await post<{ workflow: AiWorkflowDto }>(`/ai/workflows/${workflowId}/cancel`, payload || {});
+  return data.workflow;
 }

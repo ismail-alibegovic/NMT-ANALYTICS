@@ -529,6 +529,227 @@ router.patch(
   },
 );
 
+export async function executeValidatedActionRecord(params: {
+  orgId: string;
+  userId: string;
+  actionType: AiActionType;
+  validatedData: any;
+  source?: 'ai_proposal' | 'ai_workflow';
+  sourceId?: string;
+}): Promise<Record<string, any>> {
+  const { orgId, userId, actionType, validatedData: b, source = 'ai_proposal', sourceId = '' } = params;
+  const auditUserId = userId || '00000000-0000-0000-0000-000000000000';
+  const sourceMeta = source === 'ai_workflow' ? { source, workflowId: sourceId } : { source, proposalId: sourceId };
+
+  if (actionType === 'create_inquiry') {
+    const { data: inq, error: inqErr } = await supabaseAdmin
+      .from('inquiries')
+      .insert({
+        org_id: orgId,
+        contact_name: b.contactName,
+        phone: b.phone || null,
+        email: b.email || null,
+        destination: b.destination || null,
+        travel_start: b.travelStart || null,
+        travel_end: b.travelEnd || null,
+        travelers: b.travelers,
+        budget: b.budget ?? null,
+        currency: b.currency || 'BAM',
+        trip_type: b.tripType,
+        source: 'other',
+        notes: b.notes || null,
+        assigned_to: userId || null,
+      })
+      .select('id, contact_name, stage')
+      .single();
+    if (inqErr || !inq) throw new Error(inqErr?.message || 'Inquiry insert failed');
+    await logAuditEntry({
+      org_id: orgId,
+      user_id: auditUserId,
+      action: 'CREATE',
+      entity: 'inquiry' as any,
+      entity_id: inq.id,
+      entity_name: inq.contact_name,
+      metadata: sourceMeta,
+    });
+    return { entityType: 'inquiry', entityId: inq.id, route: '/inquiries', record: inq };
+  }
+
+  if (actionType === 'create_customer_draft') {
+    const { data: cust, error: custErr } = await supabaseAdmin
+      .from('customers')
+      .insert({
+        org_id: orgId,
+        full_name: b.fullName,
+        phone: b.phone || null,
+        email: b.email || null,
+        notes: b.notes || null,
+      })
+      .select('id, full_name')
+      .single();
+    if (custErr || !cust) throw new Error(custErr?.message || 'Customer insert failed');
+    await logAuditEntry({
+      org_id: orgId,
+      user_id: auditUserId,
+      action: 'CREATE',
+      entity: 'customer',
+      entity_id: cust.id,
+      entity_name: cust.full_name,
+      metadata: sourceMeta,
+    });
+    return { entityType: 'customer', entityId: cust.id, route: `/customers/${cust.id}`, record: cust };
+  }
+
+  if (actionType === 'create_package_draft') {
+    const { data: pkg, error: pkgErr } = await supabaseAdmin
+      .from('packages')
+      .insert({
+        org_id: orgId,
+        name: b.name,
+        destination: b.destination,
+        duration_days: b.durationDays,
+        base_price: b.basePrice,
+        currency: b.currency,
+        max_participants: b.maxParticipants ?? null,
+        start_date: b.startDate ?? null,
+        end_date: b.endDate ?? null,
+        transport_type: b.transportType ?? null,
+        trip_type: b.tripType ?? 'other',
+        description: b.description || null,
+        is_active: true,
+      })
+      .select('id, name, destination')
+      .single();
+    if (pkgErr || !pkg) throw new Error(pkgErr?.message || 'Package insert failed');
+    await logAuditEntry({
+      org_id: orgId,
+      user_id: auditUserId,
+      action: 'CREATE',
+      entity: 'package',
+      entity_id: pkg.id,
+      entity_name: pkg.name,
+      metadata: sourceMeta,
+    });
+    return { entityType: 'package', entityId: pkg.id, route: `/packages/${pkg.id}`, record: pkg };
+  }
+
+  if (actionType === 'create_departure_draft') {
+    const { data: pkgOwner, error: pkgLookupErr } = await supabaseAdmin
+      .from('packages')
+      .select('id, name, currency, transport_type')
+      .eq('id', b.packageId)
+      .eq('org_id', orgId)
+      .single();
+    if (pkgLookupErr || !pkgOwner) throw new Error('Referenced package not found in organization');
+
+    const departAtIso = b.departAt.length === 10 ? `${b.departAt}T08:00:00Z` : b.departAt;
+    const returnAtIso = b.returnAt.length === 10 ? `${b.returnAt}T20:00:00Z` : b.returnAt;
+    const effectiveTransport = b.transportType && b.transportType !== 'none' ? b.transportType : (pkgOwner.transport_type || 'none');
+
+    const { data: dep, error: depErr } = await supabaseAdmin
+      .from('departures')
+      .insert({
+        org_id: orgId,
+        package_id: pkgOwner.id,
+        depart_at: departAtIso,
+        return_at: returnAtIso,
+        capacity: b.capacity,
+        booked: 0,
+        status: 'active',
+        transport_type: effectiveTransport,
+      })
+      .select('id, depart_at, capacity, status')
+      .single();
+    if (depErr || !dep) throw new Error(depErr?.message || 'Departure insert failed');
+
+    try {
+      if (typeof materializeDepartureAccommodationFromPackage === 'function') {
+        await materializeDepartureAccommodationFromPackage({
+          orgId,
+          departureId: dep.id,
+          packageId: pkgOwner.id,
+          departAt: departAtIso,
+          returnAt: returnAtIso,
+        });
+      }
+      if (typeof materializeDepartureCostsFromPackage === 'function') {
+        await materializeDepartureCostsFromPackage({
+          orgId,
+          departureId: dep.id,
+          packageId: pkgOwner.id,
+          currency: pkgOwner.currency || 'BAM',
+        });
+      }
+    } catch (matErr: any) {
+      await supabaseAdmin.from('departures').delete().eq('id', dep.id).eq('org_id', orgId);
+      throw new Error(matErr?.message || 'Failed to initialize departure accommodations or costs');
+    }
+
+    await logAuditEntry({
+      org_id: orgId,
+      user_id: auditUserId,
+      action: 'CREATE',
+      entity: 'departure',
+      entity_id: dep.id,
+      entity_name: pkgOwner.name,
+      metadata: sourceMeta,
+    });
+    return { entityType: 'departure', entityId: dep.id, route: `/departures/${dep.id}`, record: dep };
+  }
+
+  // create_quotation_draft
+  const netTotal = b.items.reduce((s: number, it: any) => s + it.quantity * it.netUnitPrice, 0);
+  const sellTotal = b.items.reduce(
+    (s: number, it: any) => s + it.quantity * it.netUnitPrice * (1 + it.markupPercent / 100),
+    0,
+  );
+  const ref = `QT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
+  const { data: quo, error: quoErr } = await supabaseAdmin
+    .from('quotations')
+    .insert({
+      org_id: orgId,
+      reference: ref,
+      title: b.title,
+      status: 'draft',
+      currency: b.currency,
+      net_total: Number(netTotal.toFixed(2)),
+      sell_total: Number(sellTotal.toFixed(2)),
+      margin_total: Number((sellTotal - netTotal).toFixed(2)),
+      client_notes: b.clientNotes || null,
+    })
+    .select('id, reference, title, status')
+    .single();
+  if (quoErr || !quo) throw new Error(quoErr?.message || 'Quotation insert failed');
+
+  const itemRows = b.items.map((it: any, idx: number) => ({
+    org_id: orgId,
+    quotation_id: quo.id,
+    day_number: 1,
+    sort_order: idx,
+    title: it.title,
+    category: 'other',
+    quantity: it.quantity,
+    unit: 'fixed',
+    net_unit_price: it.netUnitPrice,
+    markup_percent: it.markupPercent,
+    currency: b.currency,
+    included: true,
+  }));
+  const { error: itemsErr } = await supabaseAdmin.from('quotation_items').insert(itemRows);
+  if (itemsErr) throw new Error(itemsErr.message);
+
+  await logAuditEntry({
+    org_id: orgId,
+    user_id: auditUserId,
+    action: 'CREATE',
+    entity: 'quotation' as any,
+    entity_id: quo.id,
+    entity_name: quo.reference,
+    metadata: { ...sourceMeta, itemCount: itemRows.length },
+  });
+  return { entityType: 'quotation', entityId: quo.id, route: `/quotations/${quo.id}`, record: quo };
+}
+
 router.post(
   '/ai/proposals/:id/confirm',
   authenticateToken,
@@ -613,209 +834,16 @@ router.post(
     }
 
     let executionResult: Record<string, any> = {};
-    const b: any = validated.data;
 
     try {
-      if (proposal.action_type === 'create_inquiry') {
-        const { data: inq, error: inqErr } = await supabaseAdmin
-          .from('inquiries')
-          .insert({
-            org_id: orgId,
-            contact_name: b.contactName,
-            phone: b.phone || null,
-            email: b.email || null,
-            destination: b.destination || null,
-            travel_start: b.travelStart || null,
-            travel_end: b.travelEnd || null,
-            travelers: b.travelers,
-            budget: b.budget ?? null,
-            currency: b.currency || 'BAM',
-            trip_type: b.tripType,
-            source: 'other',
-            notes: b.notes || null,
-            assigned_to: req.user?.id || null,
-          })
-          .select('id, contact_name, stage')
-          .single();
-        if (inqErr || !inq) throw new Error(inqErr?.message || 'Inquiry insert failed');
-        await logAuditEntry({
-          org_id: orgId,
-          user_id: req.user?.id || '00000000-0000-0000-0000-000000000000',
-          action: 'CREATE',
-          entity: 'inquiry' as any,
-          entity_id: inq.id,
-          entity_name: inq.contact_name,
-          metadata: { source: 'ai_proposal', proposalId: proposal.id },
-        });
-        executionResult = { entityType: 'inquiry', entityId: inq.id, route: '/inquiries', record: inq };
-      } else if (proposal.action_type === 'create_customer_draft') {
-        const { data: cust, error: custErr } = await supabaseAdmin
-          .from('customers')
-          .insert({
-            org_id: orgId,
-            full_name: b.fullName,
-            phone: b.phone || null,
-            email: b.email || null,
-            notes: b.notes || null,
-          })
-          .select('id, full_name')
-          .single();
-        if (custErr || !cust) throw new Error(custErr?.message || 'Customer insert failed');
-        await logAuditEntry({
-          org_id: orgId,
-          user_id: req.user?.id || '00000000-0000-0000-0000-000000000000',
-          action: 'CREATE',
-          entity: 'customer',
-          entity_id: cust.id,
-          entity_name: cust.full_name,
-          metadata: { source: 'ai_proposal', proposalId: proposal.id },
-        });
-        executionResult = { entityType: 'customer', entityId: cust.id, route: `/customers/${cust.id}`, record: cust };
-      } else if (proposal.action_type === 'create_package_draft') {
-        const { data: pkg, error: pkgErr } = await supabaseAdmin
-          .from('packages')
-          .insert({
-            org_id: orgId,
-            name: b.name,
-            destination: b.destination,
-            duration_days: b.durationDays,
-            base_price: b.basePrice,
-            currency: b.currency,
-            max_participants: b.maxParticipants ?? null,
-            start_date: b.startDate ?? null,
-            end_date: b.endDate ?? null,
-            transport_type: b.transportType ?? null,
-            trip_type: b.tripType ?? 'other',
-            description: b.description || null,
-            is_active: true,
-          })
-          .select('id, name, destination')
-          .single();
-        if (pkgErr || !pkg) throw new Error(pkgErr?.message || 'Package insert failed');
-        await logAuditEntry({
-          org_id: orgId,
-          user_id: req.user?.id || '00000000-0000-0000-0000-000000000000',
-          action: 'CREATE',
-          entity: 'package',
-          entity_id: pkg.id,
-          entity_name: pkg.name,
-          metadata: { source: 'ai_proposal', proposalId: proposal.id },
-        });
-        executionResult = { entityType: 'package', entityId: pkg.id, route: `/packages/${pkg.id}`, record: pkg };
-      } else if (proposal.action_type === 'create_departure_draft') {
-        const { data: pkgOwner, error: pkgLookupErr } = await supabaseAdmin
-          .from('packages')
-          .select('id, name, currency, transport_type')
-          .eq('id', b.packageId)
-          .eq('org_id', orgId)
-          .single();
-        if (pkgLookupErr || !pkgOwner) throw new Error('Referenced package not found in organization');
-
-        const departAtIso = b.departAt.length === 10 ? `${b.departAt}T08:00:00Z` : b.departAt;
-        const returnAtIso = b.returnAt.length === 10 ? `${b.returnAt}T20:00:00Z` : b.returnAt;
-        const effectiveTransport = b.transportType && b.transportType !== 'none' ? b.transportType : (pkgOwner.transport_type || 'none');
-
-        const { data: dep, error: depErr } = await supabaseAdmin
-          .from('departures')
-          .insert({
-            org_id: orgId,
-            package_id: pkgOwner.id,
-            depart_at: departAtIso,
-            return_at: returnAtIso,
-            capacity: b.capacity,
-            booked: 0,
-            status: 'active',
-            transport_type: effectiveTransport,
-          })
-          .select('id, depart_at, capacity, status')
-          .single();
-        if (depErr || !dep) throw new Error(depErr?.message || 'Departure insert failed');
-
-        try {
-          if (typeof materializeDepartureAccommodationFromPackage === 'function') {
-            await materializeDepartureAccommodationFromPackage({
-              orgId,
-              departureId: dep.id,
-              packageId: pkgOwner.id,
-              departAt: departAtIso,
-              returnAt: returnAtIso,
-            });
-          }
-          if (typeof materializeDepartureCostsFromPackage === 'function') {
-            await materializeDepartureCostsFromPackage({
-              orgId,
-              departureId: dep.id,
-              packageId: pkgOwner.id,
-              currency: pkgOwner.currency || 'BAM',
-            });
-          }
-        } catch (matErr: any) {
-          await supabaseAdmin.from('departures').delete().eq('id', dep.id).eq('org_id', orgId);
-          throw new Error(matErr?.message || 'Failed to initialize departure accommodations or costs');
-        }
-
-        await logAuditEntry({
-          org_id: orgId,
-          user_id: req.user?.id || '00000000-0000-0000-0000-000000000000',
-          action: 'CREATE',
-          entity: 'departure',
-          entity_id: dep.id,
-          entity_name: pkgOwner.name,
-          metadata: { source: 'ai_proposal', proposalId: proposal.id },
-        });
-        executionResult = { entityType: 'departure', entityId: dep.id, route: `/departures/${dep.id}`, record: dep };
-      } else if (proposal.action_type === 'create_quotation_draft') {
-        const netTotal = b.items.reduce((s: number, it: any) => s + it.quantity * it.netUnitPrice, 0);
-        const sellTotal = b.items.reduce(
-          (s: number, it: any) => s + it.quantity * it.netUnitPrice * (1 + it.markupPercent / 100),
-          0,
-        );
-        const ref = `QT-${new Date().getFullYear()}-${Date.now().toString().slice(-4)}`;
-        const { data: quo, error: quoErr } = await supabaseAdmin
-          .from('quotations')
-          .insert({
-            org_id: orgId,
-            reference: ref,
-            title: b.title,
-            status: 'draft',
-            currency: b.currency,
-            net_total: Number(netTotal.toFixed(2)),
-            sell_total: Number(sellTotal.toFixed(2)),
-            margin_total: Number((sellTotal - netTotal).toFixed(2)),
-            client_notes: b.clientNotes || null,
-          })
-          .select('id, reference, title, status')
-          .single();
-        if (quoErr || !quo) throw new Error(quoErr?.message || 'Quotation insert failed');
-
-        const itemRows = b.items.map((it: any, idx: number) => ({
-          org_id: orgId,
-          quotation_id: quo.id,
-          day_number: 1,
-          sort_order: idx,
-          title: it.title,
-          category: 'other',
-          quantity: it.quantity,
-          unit: 'fixed',
-          net_unit_price: it.netUnitPrice,
-          markup_percent: it.markupPercent,
-          currency: b.currency,
-          included: true,
-        }));
-        const { error: itemsErr } = await supabaseAdmin.from('quotation_items').insert(itemRows);
-        if (itemsErr) throw new Error(itemsErr.message);
-
-        await logAuditEntry({
-          org_id: orgId,
-          user_id: req.user?.id || '00000000-0000-0000-0000-000000000000',
-          action: 'CREATE',
-          entity: 'quotation' as any,
-          entity_id: quo.id,
-          entity_name: quo.reference,
-          metadata: { source: 'ai_proposal', proposalId: proposal.id, itemCount: itemRows.length },
-        });
-        executionResult = { entityType: 'quotation', entityId: quo.id, route: `/quotations/${quo.id}`, record: quo };
-      }
+      executionResult = await executeValidatedActionRecord({
+        orgId,
+        userId: req.user?.id || '00000000-0000-0000-0000-000000000000',
+        actionType: proposal.action_type,
+        validatedData: validated.data,
+        source: 'ai_proposal',
+        sourceId: proposal.id,
+      });
     } catch (execErr: any) {
       await supabaseAdmin
         .from('ai_action_proposals')

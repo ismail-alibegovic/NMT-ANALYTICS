@@ -87,20 +87,37 @@ export default function DepartureReadinessCard({ departureId }: DepartureReadine
 
         <div className="flex items-center gap-2">
           {ai?.canUseAi && (
-            <button
-              type="button"
-              onClick={() =>
-                void ai.sendMessage(
-                  lang === 'en'
-                    ? 'Review this departure readiness checklist, highlight remaining required blockers, and suggest concrete next steps.'
-                    : 'Pregledaj listu spremnosti ovog polaska, istakni obavezne blokere i predloži naredne korake.',
-                  { openPanel: true },
-                )
-              }
-              className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
-            >
-              {rCopy.askAiSummary || 'Review blockers with AI'}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  void ai.startWorkflow({
+                    templateKey: 'departure_preparation',
+                    inputs: { departureId },
+                    entityType: 'departure',
+                    entityId: departureId,
+                    openPanel: true,
+                  })
+                }
+                className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+              >
+                {(t as any).aiWorkflows?.prepareDepartureBtn || 'Prepare Departure Workflow'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void ai.sendMessage(
+                    lang === 'en'
+                      ? 'Review this departure readiness checklist, highlight remaining required blockers, and suggest concrete next steps.'
+                      : 'Pregledaj listu spremnosti ovog polaska, istakni obavezne blokere i predloži naredne korake.',
+                    { openPanel: true },
+                  )
+                }
+                className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
+              >
+                {rCopy.askAiSummary || 'Review blockers with AI'}
+              </button>
+            </>
           )}
           <button
             type="button"

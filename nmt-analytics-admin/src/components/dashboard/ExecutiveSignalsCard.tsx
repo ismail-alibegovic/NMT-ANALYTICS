@@ -207,6 +207,8 @@ export default function ExecutiveSignalsCard() {
               const openLink = sig.entityRefs[0]?.route || sig.recommendedActions.find((a) => a.kind === 'open_entity')?.route || '/dashboard';
               const askAction = sig.recommendedActions.find((a) => a.kind === 'ask_ai');
               const prepAction = sig.recommendedActions.find((a) => a.kind === 'prepare_action');
+              const workflowAction = sig.recommendedActions.find((a) => a.kind === 'start_workflow');
+              const workflowLabels = ((t as any).aiWorkflows?.signalActions || {}) as Record<string, string>;
               const askPrompt = lang === 'en' ? askAction?.promptEn : askAction?.promptBs;
               const prepPrompt = lang === 'en' ? prepAction?.promptEn : prepAction?.promptBs;
               const showEv = expandedEvidenceId === sig.id;
@@ -285,6 +287,23 @@ export default function ExecutiveSignalsCard() {
                           className="text-[11px] font-semibold text-brand-600 hover:underline dark:text-brand-400"
                         >
                           {p.askAi || s.investigateAi || 'Ask AI'}
+                        </button>
+                      )}
+                      {ai?.canUseAi && workflowAction?.workflowTemplate && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void ai.startWorkflow({
+                              templateKey: workflowAction.workflowTemplate!,
+                              entityType: workflowAction.entityType || null,
+                              entityId: workflowAction.entityId || sig.entityRefs[0]?.id || null,
+                              signalKey: workflowAction.signalKey || sig.id,
+                              openPanel: true,
+                            })
+                          }
+                          className="text-[11px] font-semibold text-indigo-600 hover:underline dark:text-indigo-400"
+                        >
+                          {workflowLabels[workflowAction.labelKey] || 'Workflow'}
                         </button>
                       )}
                       {ai?.canUseAi && prepPrompt && (
