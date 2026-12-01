@@ -5,6 +5,7 @@ import Badge from "../../components/ui/badge/Badge";
 import EmptyState from "../../components/ui/EmptyState";
 import Button from "../../components/ui/button/Button";
 import DonutChart from "../../components/charts/DonutChart";
+import ContextualSignalsBanner from "../../components/ai/ContextualSignalsBanner";
 import { useToast } from "../../context/ToastContext";
 import { useApp } from "../../context/AppContext";
 import { useT } from "../../lib/i18n/context";
@@ -289,6 +290,8 @@ export default function UnifiedPayments() {
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{t.payments.title}</h1>
         <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{u.pageSubtitle}</p>
       </div>
+
+      <ContextualSignalsBanner module="payments" />
 
       {/* Metric Cards - Fail-closed when dashboard query fails */}
       {!dashError && (

@@ -393,3 +393,184 @@ export async function rejectAiProposal(id: string): Promise<AiActionProposalDto>
   const { data } = await post<AiActionProposalDto>(`/ai/proposals/${id}/reject`, {});
   return data;
 }
+
+export type ProactiveSignalCategory =
+  | 'requires_attention'
+  | 'financial'
+  | 'operational_readiness'
+  | 'commercial'
+  | 'upcoming_deadlines';
+
+export type ProactiveSignalSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export type ProactiveSignalResolutionStatus = 'open' | 'acknowledged' | 'snoozed' | 'dismissed';
+
+export interface ProactiveSignalDto {
+  id: string;
+  signalType: string;
+  orgId: string;
+  severity: ProactiveSignalSeverity;
+  category: ProactiveSignalCategory;
+  moduleScope: string;
+  moduleScopes: string[];
+  title: string;
+  summary: string;
+  count: number;
+  entityRefs: Array<{
+    type: string;
+    id: string;
+    label: string;
+    route: string;
+  }>;
+  evidence: Record<string, any>;
+  detectedAt: string;
+  recommendedActions: Array<{
+    kind: 'open_entity' | 'ask_ai' | 'prepare_action';
+    labelKey: string;
+    route?: string;
+    promptEn?: string;
+    promptBs?: string;
+    actionType?: string;
+  }>;
+  resolutionStatus: ProactiveSignalResolutionStatus;
+  snoozedUntil: string | null;
+  conditionActive: true;
+  visibilityScope: 'manager' | 'agent';
+}
+
+export interface ProactiveSignalsResponse {
+  generatedAt: string;
+  todayKey: string;
+  summary: {
+    totalActive: number;
+    totalAcknowledgedOrSnoozed: number;
+    criticalCount: number;
+  };
+  signals: ProactiveSignalDto[];
+}
+
+export interface DepartureReadinessCheckDto {
+  id:
+    | 'passenger_info'
+    | 'reservation_status'
+    | 'payment_status'
+    | 'transport_assignments'
+    | 'accommodation_assignments'
+    | 'travel_documentation'
+    | 'manifest_readiness';
+  applicable: boolean;
+  required: boolean;
+  status: 'passed' | 'warning' | 'blocked' | 'not_applicable';
+  passedCount: number;
+  totalCount: number;
+  summary: string;
+  evidence: Record<string, any>;
+  actionRoute: string;
+  aiPromptEn: string;
+  aiPromptBs: string;
+}
+
+export interface DepartureReadinessReportDto {
+  departureId: string;
+  packageName: string;
+  destination: string;
+  departAt: string;
+  returnAt: string | null;
+  departureStatus: 'active' | 'cancelled' | 'completed';
+  overallStatus: 'cancelled' | 'completed' | 'not_ready' | 'attention_needed' | 'ready';
+  readinessPercent: number;
+  applicableCount: number;
+  passedChecksCount: number;
+  blockerCount: number;
+  warningCount: number;
+  booked: number;
+  capacity: number;
+  roleScope: 'full_financial' | 'operational';
+  evaluatedAt: string;
+  checks: DepartureReadinessCheckDto[];
+}
+
+export interface DailyBriefingResponse {
+  generatedAt: string;
+  todayKey: string;
+  roleScope: 'full_financial' | 'operational';
+  cached: boolean;
+  headline: {
+    upcomingDepartures14d: number;
+    openDeadlinesCount: number;
+    operationalBlockersCount: number;
+    financialAlertsCount: number;
+    commercialOpportunitiesCount: number;
+    pendingReservationsCount: number;
+  };
+  upcomingDepartures: Array<{
+    id: string;
+    packageName: string;
+    departDate: string;
+    booked: number;
+    capacity: number;
+  }>;
+  sections: {
+    requiresAttention: ProactiveSignalDto[];
+    upcomingDeadlines: ProactiveSignalDto[];
+    operationalBlockers: ProactiveSignalDto[];
+    financialIssues: ProactiveSignalDto[];
+    commercialOpportunities: ProactiveSignalDto[];
+  };
+}
+
+export async function getProactiveSignals(params?: {
+  module?: string;
+  entityId?: string;
+  category?: ProactiveSignalCategory;
+  includeAcknowledged?: boolean;
+}): Promise<ProactiveSignalsResponse> {
+  const { data } = await get<ProactiveSignalsResponse>('/ai/proactive-signals', {
+    params: {
+      ...(params?.module ? { module: params.module } : {}),
+      ...(params?.entityId ? { entityId: params.entityId } : {}),
+      ...(params?.category ? { category: params.category } : {}),
+      ...(params?.includeAcknowledged ? { includeAcknowledged: 'true' } : {}),
+    },
+  });
+  return data;
+}
+
+export async function updateProactiveSignalState(
+  signalKey: string,
+  payload: { action: 'acknowledge' | 'snooze' | 'dismiss' | 'reopen'; snoozeHours?: number; note?: string },
+): Promise<{ signalKey: string; status: string; snoozedUntil: string | null; persisted: boolean }> {
+  const encodedKey = encodeURIComponent(signalKey);
+  const { data } = await post<{ signalKey: string; status: string; snoozedUntil: string | null; persisted: boolean }>(
+    `/ai/proactive-signals/${encodedKey}/state`,
+    payload,
+  );
+  return data;
+}
+
+export async function getDepartureReadiness(departureId: string): Promise<DepartureReadinessReportDto> {
+  const { data } = await get<DepartureReadinessReportDto>(`/ai/departures/${departureId}/readiness`);
+  return data;
+}
+
+export async function getDailyBriefing(): Promise<DailyBriefingResponse> {
+  const { data } = await get<DailyBriefingResponse>('/ai/briefing');
+  return data;
+}
+
+export async function generateBriefingNarrative(locale: 'en' | 'bs'): Promise<{
+  narrative: string;
+  fallback: boolean;
+  provider: string;
+  model: string;
+  briefing: DailyBriefingResponse;
+}> {
+  const { data } = await post<{
+    narrative: string;
+    fallback: boolean;
+    provider: string;
+    model: string;
+    briefing: DailyBriefingResponse;
+  }>('/ai/briefing/narrative', { locale }, AI_CHAT_TIMEOUT);
+  return data;
+}

@@ -74,8 +74,36 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const streamAbortRef = useRef<AbortController | null>(null);
   const loadedPackagesRef = useRef(false);
   const loadedHistoryRef = useRef(false);
+  const prevScopeKeyRef = useRef<string | null>(null);
 
   const canUseAi = Boolean(roleEligible && aiEntitled !== false);
+
+  const scopeKey = `${userContext?.org?.id || ''}:${userContext?.user?.id || ''}`;
+
+  // Clear cross-organization or cross-user AI state whenever active org or user changes
+  useEffect(() => {
+    if (prevScopeKeyRef.current !== null && prevScopeKeyRef.current !== scopeKey) {
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
+      setIsPanelOpen(false);
+      setIsExpanded(false);
+      setLoading(false);
+      setIsStreaming(false);
+      setMessages([]);
+      setConversations([]);
+      setActiveConversationId(null);
+      setProposals([]);
+      setEditedPayloadById({});
+      setSuggestedFieldsById({});
+      setActiveProposalId(null);
+      setPackages([]);
+      setNoProvider(false);
+      setRegisteredOverride(null);
+      loadedPackagesRef.current = false;
+      loadedHistoryRef.current = false;
+    }
+    prevScopeKeyRef.current = scopeKey;
+  }, [scopeKey]);
 
   const pageContext = useMemo(
     () => resolveAiContextFromLocation(location.pathname, location.search, registeredOverride),

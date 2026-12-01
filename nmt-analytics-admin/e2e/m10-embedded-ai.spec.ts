@@ -50,17 +50,18 @@ test.describe('Milestone 10 — Embedded AI Intelligence, Global Panel & Redesig
     await page.goto('/dashboard', { waitUntil: 'networkidle' });
     const dashCard = page.getByTestId('dashboard-intelligence-card');
     await expect(dashCard).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/Executive & Operational Signals/i)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Proactive Intelligence Center|Executive & Operational Signals/i).first()).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: `${SCREENSHOT_DIR}/m10-dashboard.png`, fullPage: false });
 
     // 2. Investigate a signal -> opens Global AI Panel with grounded response
-    const investigateBtn = page.getByRole('button', { name: /Investigate with AI|Analiziraj putem AI/i }).first();
+    const investigateBtn = page.getByRole('button', { name: /Ask AI|Investigate with AI|Pitaj AI|Analiziraj putem AI/i }).first();
     await expect(investigateBtn).toBeVisible();
     await investigateBtn.click();
 
     const panel = page.getByTestId('global-ai-panel');
     await expect(panel).toBeVisible();
     await expect(panel.locator('.mr-auto').first()).toBeVisible({ timeout: 60_000 });
+    await expect(panel.getByRole('button', { name: /^(Stop|Zaustavi)$/i })).toHaveCount(0, { timeout: 60_000 });
     await page.screenshot({ path: `${SCREENSHOT_DIR}/m10-global-panel.png`, fullPage: false });
 
     // 3. Navigate across modules while panel preserves conversation and updates Context Indicator
@@ -99,7 +100,7 @@ test.describe('Milestone 10 — Embedded AI Intelligence, Global Panel & Redesig
     // 6. Mobile viewport responsiveness check on Global AI Panel
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/packages', { waitUntil: 'networkidle' });
-    await page.getByTestId('global-ai-trigger').click();
+    await page.getByTestId('global-ai-trigger-mobile').click();
     await expect(page.getByTestId('global-ai-panel')).toBeVisible();
 
     expect(serverErrors, `Unexpected HTTP 5xx API responses: ${JSON.stringify(serverErrors)}`).toEqual([]);

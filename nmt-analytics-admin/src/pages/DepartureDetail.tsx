@@ -12,6 +12,8 @@ import ManualBusSeating from "../components/operations/ManualBusSeating";
 import AutoSeatingPanel from "../components/operations/AutoSeatingPanel";
 import DepartureAccommodationPanel from "../components/departures/DepartureAccommodationPanel";
 import DrustvaTab from "../components/operations/DrustvaTab";
+import ContextualSignalsBanner from "../components/ai/ContextualSignalsBanner";
+import DepartureReadinessCard from "../components/operations/DepartureReadinessCard";
 import CommunicationHistoryPanel from "../components/communications/CommunicationHistoryPanel";
 import ManualMessageComposer from "../components/communications/ManualMessageComposer";
 import { useToast } from "../context/ToastContext";
@@ -1144,6 +1146,8 @@ export default function DepartureDetail() {
           </div>
         </section>
 
+        <ContextualSignalsBanner module="departures" entityId={departure.id} />
+
         <div className="mb-6 flex gap-1 overflow-x-auto border-b border-gray-200 dark:border-gray-800">
           {tabs.map((tab) => (
             <button
@@ -1161,6 +1165,8 @@ export default function DepartureDetail() {
         </div>
 
         {activeTab === "overview" && (
+          <>
+          <DepartureReadinessCard departureId={departure.id} />
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
             <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03] lg:col-span-2">
               <div className="border-b border-gray-200 px-5 py-4 dark:border-gray-800 sm:px-6">
@@ -1404,6 +1410,7 @@ export default function DepartureDetail() {
               />
             </div>
           </div>
+          </>
         )}
 
         {/* PASSENGERS TAB */}

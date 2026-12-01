@@ -45,14 +45,23 @@ Status legend: `DONE` verified · `IN PROGRESS` · `PLANNED` · `BLOCKED` · `DE
 ## Milestone 9 — Drafts & controlled actions — DONE
 - Spec `docs/tasks/active/intelligence-m9-ai-actions.md`: additive migration `20261125140000_ai_action_proposals.sql`, `aiActions.ts` (`/ai/proposals`, `/confirm`, `/reject` with idempotency, RBAC, audit logs), and Admin editable proposal UI.
 
-## Milestone 10 — Embedded AI Intelligence & Assistant Experience — IN PROGRESS
+## Milestone 10 — Embedded AI Intelligence & Assistant Experience — DONE
 Application-wide embedded intelligence layer built on M5–M9 infrastructure:
 - Additive-only private conversation migration `20261201120000_ai_conversations.sql` (`ai_conversations`, `ai_messages` with strict `org_id` + `auth.uid()` RLS).
 - Server-side `resolveAuthorizedPageContext` + deterministic `buildVerifiedRichCards` (`nmt-analytics-api/src/lib/aiContextResolver.ts`), streaming SSE chat (`POST /api/ai/assistant/stream`), private conversation endpoints (`aiConversations.ts`), and categorized Executive Signals.
-- Global right-side AI drawer (`GlobalAiContext`, `GlobalAiTrigger`, `AiAssistantPanel`, `⌘J`), context-aware module prompts (`aiContextResolver.ts`), Dashboard & Hub Travline Intelligence cards, interactive Executive Signals AI investigation, and redesigned full `/ai-assistant` conversational workspace.
+- Global right-side AI drawer (`GlobalAiContext` with cross-org/user scope clearing, `GlobalAiTrigger` desktop + compact mobile trigger, `AiAssistantPanel`, `⌘J`), context-aware module prompts (`aiContextResolver.ts`), Dashboard & Hub Travline Intelligence cards, interactive Executive Signals AI investigation, and redesigned full `/ai-assistant` conversational workspace.
 
-Dependencies: 5 → 6 → 7 → 8 → 9 → 10. Milestones 2–4 are independent of the AI track and are executed first so that the AI answers about *verified* documentation and *consistent* financial definitions.
+## Milestone 11 — Proactive Intelligence — DONE
+Deterministic proactive operational, financial, commercial, readiness, and briefing engine:
+- Additive-only signal state & threshold settings migration `20261201180000_proactive_signals_state.sql` (`ai_signal_states`, `ai_signal_settings` with `org_id` RLS and audit logging).
+- Extensible Signal Registry (`nmt-analytics-api/src/lib/proactiveSignals.ts`) detecting financial, operational, deadline, and commercial conditions with currency isolation, `Europe/Sarajevo` boundaries, `manager+` financial RBAC, capability gating, deduplication, and acknowledge/snooze/dismiss lifecycle.
+- Explainable Departure Readiness Checklist (`nmt-analytics-api/src/lib/departureReadiness.ts` + `DepartureReadinessCard.tsx`) with applicable-only denominator and strict `not_ready` gating on required blockers.
+- Cached & deduplicated zero-LLM Daily Agency Briefing (`nmt-analytics-api/src/lib/dailyBriefing.ts`) with optional grounded AI summary and deterministic EN/BS fallback.
+- Dashboard Proactive Intelligence Center (`ExecutiveSignalsCard.tsx` + `DashboardIntelligenceCard.tsx`) and contextual banners (`ContextualSignalsBanner.tsx`) across `DepartureDetail`, `ReservationDetail`, `Hotels`, `UnifiedPayments`, and `Inquiries` (documented in `docs/M11_PROACTIVE_INTELLIGENCE.md`).
+
+Dependencies: 5 → 6 → 7 → 8 → 9 → 10 → 11. Milestones 2–4 are independent of the AI track and are executed first so that the AI answers about *verified* documentation and *consistent* financial definitions.
 
 ## Update log
 - 2026-11-25 — M0–M8 completed locally and published to `origin/feat/travline-intelligence` via draft PR targeting `release/commercial-rc-2026-11-24`.
 - 2026-11-30 — Schema-driven M9 drafts, safe Markdown, empty-content recovery, and M10 application-wide Embedded AI experience implemented and verified.
+- 2026-12-01 — M10 Quality Gate (org-switch isolation, mobile trigger, single-line header button) and Milestone 11 Proactive Intelligence implemented and verified.

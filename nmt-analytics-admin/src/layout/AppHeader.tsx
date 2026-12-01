@@ -115,6 +115,8 @@ const AppHeader: React.FC = () => {
             </svg>
           </button>
 
+          <GlobalAiTrigger compact />
+
           {hasSidebar && (
           <button
             onClick={toggleApplicationMenu}

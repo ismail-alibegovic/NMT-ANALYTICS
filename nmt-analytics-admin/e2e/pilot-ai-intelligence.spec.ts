@@ -164,7 +164,7 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     // 8. Check /dashboard Travline Intelligence & Executive Signals
     await page.goto('/dashboard', { waitUntil: 'networkidle' });
     await expect(page.getByTestId('dashboard-intelligence-card')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/Executive & Operational Signals/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Proactive Intelligence Center|Executive & Operational Signals/i).first()).toBeVisible({ timeout: 15_000 });
 
     expect(serverErrors, `Unexpected HTTP 5xx API responses: ${JSON.stringify(serverErrors)}`).toEqual([]);
   });

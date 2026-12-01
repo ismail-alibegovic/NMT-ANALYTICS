@@ -18,13 +18,15 @@ const mockGetEntitlement = vi.fn();
 const mockListProviders = vi.fn();
 const mockListModels = vi.fn();
 
+let mockOrgId = 'org-1';
+let mockUserId = 'user-1';
+
 vi.mock('../context/AppContext', () => ({
   useApp: () => ({
     userContext: {
-      user: { id: 'user-1', email: 'director@travline.test' },
+      user: { id: mockUserId, email: 'director@travline.test' },
       role: 'director',
-      org: { id: 'org-1', name: 'Demo Agency', currency: 'BAM' },
-      profile: { full_name: 'Amir Director' },
+      org: { id: mockOrgId, name: mockOrgId === 'org-1' ? 'Demo Agency' : 'Second Agency', currency: 'BAM' },
       modules: ['analytics', 'packages', 'departures', 'reservations', 'payments'],
     },
   }),
@@ -76,6 +78,8 @@ function NavTestControls() {
 describe('M10 Embedded AI Intelligence & Shared Panel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockOrgId = 'org-1';
+    mockUserId = 'user-1';
     mockListConversations.mockResolvedValue([]);
     mockGetEntitlement.mockResolvedValue({
       entitlement: { is_enabled: true, emergency_disabled: false, status: 'active' },
@@ -252,5 +256,54 @@ describe('M10 Embedded AI Intelligence & Shared Panel', () => {
       '/reservations/11111111-1111-4111-8111-111111111111',
     );
     expect(screen.queryByText(/11111111-1111/)).not.toBeInTheDocument();
+  });
+
+  it('clears messages, active panel, and proposals when organization context changes', async () => {
+    mockStreamAssistant.mockResolvedValue({
+      mode: 'answer',
+      conversationId: 'conv-org1',
+      answer: 'Org 1 private answer',
+      entityRefs: {},
+      richCards: [],
+      provider: 'hcnsec',
+      model: 'sensenova-6.8-flash-lite',
+      usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30 },
+      groundedAt: '2026-12-01T10:00:00Z',
+      roleScope: 'full_financial',
+      toolsUsed: [],
+    });
+
+    const renderTree = () => (
+      <HelmetProvider>
+        <I18nProvider>
+          <MemoryRouter initialEntries={['/dashboard']}>
+            <GlobalAiProvider>
+              <NavTestControls />
+              <GlobalAiTrigger />
+              <AiAssistantPanel />
+            </GlobalAiProvider>
+          </MemoryRouter>
+        </I18nProvider>
+      </HelmetProvider>
+    );
+
+    const { rerender } = render(renderTree());
+    fireEvent.click(screen.getByRole('button', { name: 'lang-en' }));
+    fireEvent.click(screen.getByTestId('global-ai-trigger'));
+    const input = await screen.findByPlaceholderText(/Ask a question or describe an action/i);
+    fireEvent.change(input, { target: { value: 'Org 1 secret question' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Org 1 private answer/i)).toBeInTheDocument();
+    });
+
+    mockOrgId = 'org-2';
+    rerender(renderTree());
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('global-ai-panel')).not.toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId('global-ai-trigger'));
+    expect(screen.queryByText(/Org 1 private answer/i)).not.toBeInTheDocument();
   });
 });

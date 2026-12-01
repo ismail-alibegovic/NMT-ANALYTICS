@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { useApp } from '../../context/AppContext';
 import { useOptionalGlobalAi } from '../../context/GlobalAiBridge';
+import type { DailyBriefingResponse } from '../../api/aiAssistant';
 import { useT } from '../../lib/i18n/context';
 import { getModuleSuggestedPrompts } from '../../lib/aiContextResolver';
 import { ShootingStarIcon } from '../../icons';
@@ -18,13 +19,50 @@ export default function DashboardIntelligenceCard({ variant = 'dashboard' }: Das
   const { t, lang } = useT();
   const [input, setInput] = useState('');
   const [inlineExpanded, setInlineExpanded] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [briefingLoading, setBriefingLoading] = useState(false);
+  const [briefing, setBriefing] = useState<DailyBriefingResponse | null>(null);
+  const [narrativeLoading, setNarrativeLoading] = useState(false);
+  const [narrative, setNarrative] = useState<{ text: string; fallback: boolean } | null>(null);
 
   if (!ai || !ai.canUseAi) return null;
 
   const a = t.aiAssistant as Record<string, any>;
   const d = (a.dashboardCard || {}) as Record<string, string>;
+  const bCopy = (t.dailyBriefing || {}) as Record<string, string>;
   const quickPrompts = getModuleSuggestedPrompts('dashboard', undefined, userContext?.role, lang === 'en' ? 'en' : 'bs');
   const firstName = userContext?.user?.email?.split('@')?.[0];
+
+  const handleToggleBriefing = async () => {
+    const nextOpen = !briefingOpen;
+    setBriefingOpen(nextOpen);
+    if (nextOpen && !briefing && !briefingLoading) {
+      setBriefingLoading(true);
+      try {
+        const { getDailyBriefing } = await import('../../api/aiAssistant');
+        const res = await getDailyBriefing();
+        setBriefing(res);
+      } catch {
+        // Non-blocking
+      } finally {
+        setBriefingLoading(false);
+      }
+    }
+  };
+
+  const handleGenerateSummary = async () => {
+    setNarrativeLoading(true);
+    try {
+      const { generateBriefingNarrative } = await import('../../api/aiAssistant');
+      const res = await generateBriefingNarrative(lang === 'en' ? 'en' : 'bs');
+      setBriefing(res.briefing);
+      setNarrative({ text: res.narrative, fallback: res.fallback });
+    } catch {
+      // Non-blocking
+    } finally {
+      setNarrativeLoading(false);
+    }
+  };
 
   const handleAsk = async (promptText: string) => {
     const trimmed = promptText.trim();
@@ -121,7 +159,14 @@ export default function DashboardIntelligenceCard({ variant = 'dashboard' }: Das
           </div>
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={() => void handleToggleBriefing()}
+            className="rounded-lg border border-gray-200 px-2.5 py-1 font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            {briefingOpen ? bCopy.toggleHide || 'Hide Briefing' : bCopy.toggleShow || 'Daily Briefing'}
+          </button>
           <button
             type="button"
             onClick={ai.openPanel}
@@ -162,6 +207,95 @@ export default function DashboardIntelligenceCard({ variant = 'dashboard' }: Das
           </button>
         ))}
       </div>
+
+      {briefingOpen && (
+        <div
+          data-testid="daily-briefing-panel"
+          className="mt-4 rounded-xl border border-gray-200 bg-gray-50/70 p-4 dark:border-gray-700 dark:bg-gray-900/60"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-semibold text-gray-900 dark:text-white">
+                {bCopy.title || 'Daily Agency Briefing'} {briefing?.todayKey ? `· ${briefing.todayKey}` : ''}
+              </h4>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={narrativeLoading}
+              onClick={() => void handleGenerateSummary()}
+            >
+              {narrativeLoading ? bCopy.generating || 'Summarizing...' : bCopy.generateAiSummary || 'AI Summary'}
+            </Button>
+          </div>
+
+          {briefingLoading && !briefing ? (
+            <p className="text-xs text-gray-500 dark:text-gray-400">{a.thinking}</p>
+          ) : briefing ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 dark:border-gray-800 dark:bg-gray-950/60">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">{bCopy.departures14d || 'Departures (14d)'}</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">{briefing.headline.upcomingDepartures14d}</p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 dark:border-gray-800 dark:bg-gray-950/60">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">{bCopy.deadlines || 'Deadlines'}</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">{briefing.headline.openDeadlinesCount}</p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 dark:border-gray-800 dark:bg-gray-950/60">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">{bCopy.blockers || 'Op. Blockers'}</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">{briefing.headline.operationalBlockersCount}</p>
+                </div>
+                {briefing.roleScope === 'full_financial' && (
+                  <div className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 dark:border-gray-800 dark:bg-gray-950/60">
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400">{bCopy.financial || 'Financial Alerts'}</p>
+                    <p className="text-sm font-semibold text-gray-900 dark:text-white">{briefing.headline.financialAlertsCount}</p>
+                  </div>
+                )}
+                <div className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 dark:border-gray-800 dark:bg-gray-950/60">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">{bCopy.commercial || 'Follow-ups'}</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">{briefing.headline.commercialOpportunitiesCount}</p>
+                </div>
+                <div className="rounded-lg border border-gray-200 bg-white px-2.5 py-2 dark:border-gray-800 dark:bg-gray-950/60">
+                  <p className="text-[11px] text-gray-500 dark:text-gray-400">{bCopy.pendingRes || 'Pending Reservations'}</p>
+                  <p className="text-sm font-semibold text-gray-900 dark:text-white">{briefing.headline.pendingReservationsCount}</p>
+                </div>
+              </div>
+
+              {briefing.upcomingDepartures.length > 0 && (
+                <div>
+                  <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {bCopy.upcomingListTitle || 'Next Upcoming Departures'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {briefing.upcomingDepartures.slice(0, 5).map((dep) => (
+                      <Link
+                        key={dep.id}
+                        to={`/departures/${dep.id}`}
+                        className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-700 hover:border-brand-300 dark:border-gray-800 dark:bg-gray-950/60 dark:text-gray-200"
+                      >
+                        <span className="font-medium">{dep.packageName}</span> · {dep.departDate} ({dep.booked}/{dep.capacity})
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {narrative && (
+                <div className="rounded-lg border border-gray-200 bg-white p-3 text-sm dark:border-gray-800 dark:bg-gray-950/60">
+                  {narrative.fallback && (
+                    <p className="mb-1 text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                      {bCopy.deterministicFallbackNote}
+                    </p>
+                  )}
+                  <AiMarkdown content={narrative.text} />
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      )}
 
       {inlineExpanded && (ai.loading || latestAssistant) && (
         <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50/70 p-4 text-sm dark:border-gray-700 dark:bg-gray-900/70">

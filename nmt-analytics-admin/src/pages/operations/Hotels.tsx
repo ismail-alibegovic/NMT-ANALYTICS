@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
 import PageToolbar from "../../components/ui/PageToolbar";
+import ContextualSignalsBanner from "../../components/ai/ContextualSignalsBanner";
 import Button from "../../components/ui/button/Button";
 import { DataTable, Column } from "../../components/ui/DataTable";
 import EmptyState from "../../components/ui/EmptyState";
@@ -276,6 +277,7 @@ export default function Hotels() {
       <PageToolbar title={tr.title} description={tr.description} hideSearch actions={
         <Button variant="primary" onClick={() => setIsModalOpen(true)} className="flex items-center gap-2"><PlusIcon className="w-4 h-4" />{tr.add}</Button>
       } />
+      <ContextualSignalsBanner module="hotels" />
       {loading ? (
         <div className="flex items-center justify-center p-20"><div className="w-10 h-10 border-4 border-brand-500 border-t-transparent rounded-full animate-spin"></div></div>
       ) : loadError ? (
