@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { AiWorkflowDto } from '../../api/aiAssistant';
 import { useOptionalGlobalAi } from '../../context/GlobalAiBridge';
 import { useTranslation } from '../../lib/i18n/context';
@@ -6,7 +6,7 @@ import { useTranslation } from '../../lib/i18n/context';
 export default function ActiveWorkflowsCard() {
   const t = useTranslation();
   const ai = useOptionalGlobalAi();
-  const [workflows, setWorkflows] = useState<AiWorkflowDto[]>([]);
+  const [fetchedWorkflows, setFetchedWorkflows] = useState<AiWorkflowDto[]>([]);
 
   useEffect(() => {
     if (!ai?.canUseAi) return;
@@ -15,7 +15,7 @@ export default function ActiveWorkflowsCard() {
       .then(({ listAiWorkflows }) => listAiWorkflows({ limit: 5 }))
       .then((rows) => {
         if (active) {
-          setWorkflows(rows.filter((w) => w.status !== 'cancelled'));
+          setFetchedWorkflows(rows);
         }
       })
       .catch(() => {
@@ -24,7 +24,18 @@ export default function ActiveWorkflowsCard() {
     return () => {
       active = false;
     };
-  }, [ai?.canUseAi, ai?.workflowsById]);
+  }, [ai?.canUseAi]);
+
+  const workflows = useMemo(() => {
+    const merged = new Map<string, AiWorkflowDto>();
+    for (const w of fetchedWorkflows) merged.set(w.id, w);
+    if (ai?.workflowsById) {
+      for (const w of ai.workflowsById.values()) merged.set(w.id, w);
+    }
+    return Array.from(merged.values())
+      .filter((w) => w.status !== 'cancelled')
+      .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
+  }, [fetchedWorkflows, ai?.workflowsById]);
 
   if (!ai?.canUseAi || workflows.length === 0) return null;
 
