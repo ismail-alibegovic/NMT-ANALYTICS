@@ -150,22 +150,49 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
     await nameField.fill(`Dubrovnik NYE E2E ${uniqueSuffix}`);
     await expect(confirmBtn).toBeEnabled();
 
-    // Confirm & Execute the draft
-    await confirmBtn.click();
-    const openLink = chatThread.getByRole('link', { name: /Open created record|Otvori kreirani zapis/i }).first();
-    await expect(openLink).toBeVisible({ timeout: 30_000 });
-    const href = await openLink.getAttribute('href');
-    expect(href).toMatch(/^\/packages\/[0-9a-f-]+/i);
+    let createdPackageId: string | null = null;
+    try {
+      // Confirm & Execute the draft
+      const [execResp] = await Promise.all([
+        page.waitForResponse(
+          (r) => r.url().includes('/api/ai/proposals/') && r.url().endsWith('/confirm') && r.request().method() === 'POST',
+          { timeout: 30_000 },
+        ),
+        confirmBtn.click(),
+      ]);
+      const execJson = await execResp.json().catch(() => null);
+      if (execJson?.result?.entityId && typeof execJson.result.entityId === 'string') {
+        createdPackageId = execJson.result.entityId;
+      }
 
-    await openLink.click();
-    await expect(page).toHaveURL(new RegExp(href!.replace(/\//g, '\\/')));
-    await expect(page.getByText(new RegExp(`Dubrovnik NYE E2E ${uniqueSuffix}`, 'i')).first()).toBeVisible({ timeout: 15_000 });
+      const openLink = chatThread.getByRole('link', { name: /Open created record|Otvori kreirani zapis/i }).first();
+      await expect(openLink).toBeVisible({ timeout: 30_000 });
+      const href = await openLink.getAttribute('href');
+      expect(href).toMatch(/^\/packages\/[0-9a-f-]+/i);
+      if (!createdPackageId && href) {
+        const match = href.match(/^\/packages\/([0-9a-f-]+)/i);
+        if (match) createdPackageId = match[1];
+      }
 
-    // 8. Check /dashboard Travline Intelligence & Executive Signals
-    await page.goto('/dashboard', { waitUntil: 'networkidle' });
-    await expect(page.getByTestId('dashboard-intelligence-card')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/Proactive Intelligence Center|Executive & Operational Signals/i).first()).toBeVisible({ timeout: 15_000 });
+      await openLink.click();
+      await expect(page).toHaveURL(new RegExp(href!.replace(/\//g, '\\/')));
+      await expect(page.getByText(new RegExp(`Dubrovnik NYE E2E ${uniqueSuffix}`, 'i')).first()).toBeVisible({ timeout: 15_000 });
 
-    expect(serverErrors, `Unexpected HTTP 5xx API responses: ${JSON.stringify(serverErrors)}`).toEqual([]);
+      // 8. Check /dashboard Travline Intelligence & Executive Signals
+      await page.goto('/dashboard', { waitUntil: 'networkidle' });
+      await expect(page.getByTestId('dashboard-intelligence-card')).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/Proactive Intelligence Center|Executive & Operational Signals/i).first()).toBeVisible({ timeout: 15_000 });
+
+      expect(serverErrors, `Unexpected HTTP 5xx API responses: ${JSON.stringify(serverErrors)}`).toEqual([]);
+    } finally {
+      const baseUrl = process.env.E2E_BASE_URL || page.url() || '';
+      const isSafeStaging =
+        baseUrl.includes('vercel.app') || baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
+      if (isSafeStaging && !baseUrl.includes('app.travline')) {
+        if (createdPackageId) {
+          await page.request.delete(`/api/packages/${createdPackageId}`).catch(() => undefined);
+        }
+      }
+    }
   });
 });

@@ -36,29 +36,47 @@ CREATE INDEX IF NOT EXISTS idx_ai_messages_conv_created
 ALTER TABLE public.ai_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_messages ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "ai_conversations_org_user_privacy" ON public.ai_conversations;
-CREATE POLICY "ai_conversations_org_user_privacy" ON public.ai_conversations
-  FOR ALL
-  USING (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-    AND user_id = auth.uid()
-  )
-  WITH CHECK (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-    AND user_id = auth.uid()
-  );
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'ai_conversations'
+      AND policyname = 'ai_conversations_org_user_privacy'
+  ) THEN
+    CREATE POLICY "ai_conversations_org_user_privacy" ON public.ai_conversations
+      FOR ALL
+      USING (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+        AND user_id = auth.uid()
+      )
+      WITH CHECK (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+        AND user_id = auth.uid()
+      );
+  END IF;
+END $$;
 
-DROP POLICY IF EXISTS "ai_messages_org_user_privacy" ON public.ai_messages;
-CREATE POLICY "ai_messages_org_user_privacy" ON public.ai_messages
-  FOR ALL
-  USING (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-    AND user_id = auth.uid()
-  )
-  WITH CHECK (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-    AND user_id = auth.uid()
-  );
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'ai_messages'
+      AND policyname = 'ai_messages_org_user_privacy'
+  ) THEN
+    CREATE POLICY "ai_messages_org_user_privacy" ON public.ai_messages
+      FOR ALL
+      USING (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+        AND user_id = auth.uid()
+      )
+      WITH CHECK (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+        AND user_id = auth.uid()
+      );
+  END IF;
+END $$;
 
 GRANT ALL ON public.ai_conversations TO service_role;
 GRANT ALL ON public.ai_messages TO service_role;

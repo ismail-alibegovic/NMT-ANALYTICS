@@ -24,25 +24,43 @@ CREATE TABLE IF NOT EXISTS public.ai_signal_settings (
 ALTER TABLE public.ai_signal_states ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ai_signal_settings ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS "ai_signal_states_org_isolation" ON public.ai_signal_states;
-CREATE POLICY "ai_signal_states_org_isolation" ON public.ai_signal_states
-  FOR ALL
-  USING (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-  )
-  WITH CHECK (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-  );
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'ai_signal_states'
+      AND policyname = 'ai_signal_states_org_isolation'
+  ) THEN
+    CREATE POLICY "ai_signal_states_org_isolation" ON public.ai_signal_states
+      FOR ALL
+      USING (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+      )
+      WITH CHECK (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+      );
+  END IF;
+END $$;
 
-DROP POLICY IF EXISTS "ai_signal_settings_org_isolation" ON public.ai_signal_settings;
-CREATE POLICY "ai_signal_settings_org_isolation" ON public.ai_signal_settings
-  FOR ALL
-  USING (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-  )
-  WITH CHECK (
-    org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
-  );
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename = 'ai_signal_settings'
+      AND policyname = 'ai_signal_settings_org_isolation'
+  ) THEN
+    CREATE POLICY "ai_signal_settings_org_isolation" ON public.ai_signal_settings
+      FOR ALL
+      USING (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+      )
+      WITH CHECK (
+        org_id = (current_setting('request.jwt.claims', true)::json->>'org_id')::UUID
+      );
+  END IF;
+END $$;
 
 GRANT ALL ON public.ai_signal_states TO service_role;
 GRANT ALL ON public.ai_signal_settings TO service_role;
