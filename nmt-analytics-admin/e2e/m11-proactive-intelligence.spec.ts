@@ -56,6 +56,7 @@ test.describe('Milestone 11 — Proactive Intelligence, Departure Readiness & Da
     await briefingBtn.click();
     const briefingPanel = page.getByTestId('daily-briefing-panel');
     await expect(briefingPanel).toBeVisible({ timeout: 20_000 });
+    await expect(briefingPanel.getByText(/Departures \(14d\)|Polasci \(14d\)/i)).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-dashboard-intelligence.png`, fullPage: false });
 
     // Open Evidence on first visible proactive signal if present
@@ -87,9 +88,9 @@ test.describe('Milestone 11 — Proactive Intelligence, Departure Readiness & Da
 
     // 3. Departure Readiness Checklist on an active departure detail page
     await page.goto('/departures', { waitUntil: 'networkidle' });
-    const depLink = page.locator('a[href^="/departures/"]').first();
-    await expect(depLink).toBeVisible({ timeout: 20_000 });
-    await depLink.click();
+    const firstDepBtn = page.locator('table tbody tr td:first-child button').first();
+    await expect(firstDepBtn).toBeVisible({ timeout: 20_000 });
+    await firstDepBtn.click();
     await expect(page).toHaveURL(/\/departures\/[0-9a-f-]+/i, { timeout: 20_000 });
 
     const checklist = page.getByTestId('departure-readiness-checklist');
