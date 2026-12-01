@@ -1520,7 +1520,7 @@ export async function evaluateOrgProactiveSignals(
       .limit(100),
     supabaseAdmin
       .from('reservations')
-      .select('id, departure_id, customer_id, customer_name, party_size, total_amount, paid_amount, balance_due, currency, payment_status, status, created_at, updated_at')
+      .select('id, departure_id, customer_id, customer_name, party_size, total_amount, paid_amount, balance_due, currency, payment_status, status, created_at')
       .eq('org_id', orgId)
       .limit(400),
     supabaseAdmin

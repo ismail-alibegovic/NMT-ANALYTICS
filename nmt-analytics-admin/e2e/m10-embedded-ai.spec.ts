@@ -50,11 +50,12 @@ test.describe('Milestone 10 — Embedded AI Intelligence, Global Panel & Redesig
     await page.goto('/dashboard', { waitUntil: 'networkidle' });
     const dashCard = page.getByTestId('dashboard-intelligence-card');
     await expect(dashCard).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText(/Proactive Intelligence Center|Executive & Operational Signals/i).first()).toBeVisible({ timeout: 20_000 });
+    const signalsCenter = page.getByTestId('proactive-intelligence-center');
+    await expect(signalsCenter).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: `${SCREENSHOT_DIR}/m10-dashboard.png`, fullPage: false });
 
     // 2. Investigate a signal -> opens Global AI Panel with grounded response
-    const investigateBtn = page.getByRole('button', { name: /Ask AI|Investigate with AI|Pitaj AI|Analiziraj putem AI/i }).first();
+    const investigateBtn = signalsCenter.getByRole('button', { name: /^(Ask AI|Investigate with AI|Pitaj AI|Analiziraj putem AI)$/i }).first();
     await expect(investigateBtn).toBeVisible();
     await investigateBtn.click();
 
