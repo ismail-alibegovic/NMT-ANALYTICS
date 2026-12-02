@@ -99,9 +99,10 @@ export default function Hotels() {
   const userId = user?.id;
 
   useEffect(() => {
+    const versionRef = requestVersion;
     if (userId && !authLoading) fetchHotels();
     else if (!authLoading) setLoading(false);
-    return () => { requestVersion.current++; };
+    return () => { versionRef.current++; };
   }, [userId, authLoading]);
 
   useEffect(() => {

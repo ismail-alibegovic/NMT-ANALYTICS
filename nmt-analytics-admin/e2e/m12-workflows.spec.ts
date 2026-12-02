@@ -48,6 +48,7 @@ test.describe('Milestone 12 — Persistence Closure & Intelligent Business Workf
     await expect(page).not.toHaveURL(/\/auth\/signin/, { timeout: 25_000 });
 
     const createdPackageIds: string[] = [];
+    const createdDepartureIds: string[] = [];
     const createdConversationIds: string[] = [];
     const createdWorkflowIds: string[] = [];
     let authToken = '';
@@ -168,6 +169,14 @@ test.describe('Milestone 12 — Persistence Closure & Intelligent Business Workf
       const pkgMatch = pkgHref?.match(/\/packages\/([0-9a-f-]+)/i);
       if (pkgMatch) createdPackageIds.push(pkgMatch[1]);
 
+      const depLinks = pkgCard.locator('a[href^="/departures/"]');
+      const depLinkCount = await depLinks.count();
+      for (let i = 0; i < depLinkCount; i++) {
+        const depHref = await depLinks.nth(i).getAttribute('href');
+        const depMatch = depHref?.match(/\/departures\/([0-9a-f-]+)/i);
+        if (depMatch) createdDepartureIds.push(depMatch[1]);
+      }
+
       await page.screenshot({ path: `${SCREENSHOT_DIR}/m12-workflow-card.png`, fullPage: false });
 
       // 3. M11 Thresholds & Signal State Persistence Across Reload
@@ -224,7 +233,7 @@ test.describe('Milestone 12 — Persistence Closure & Intelligent Business Workf
 
       // 5. EN -> BS Language Switch + Dark Mode + Mobile Layout (390x844)
       await page.goto('/ai-assistant', { waitUntil: 'networkidle' });
-      const langToggle = page.getByRole('button', { name: /^(BS|EN)$/i }).first();
+      const langToggle = page.getByTestId('language-toggle-btn').first();
       if (await langToggle.isVisible().catch(() => false)) {
         await langToggle.click();
         await expect(page.getByTestId('ai-full-workspace')).toBeVisible();
@@ -262,7 +271,24 @@ test.describe('Milestone 12 — Persistence Closure & Intelligent Business Workf
             })
             .catch(() => undefined);
         }
+        for (const depId of createdDepartureIds) {
+          await page.request.delete(`/api/departures/${depId}`, { headers }).catch(() => undefined);
+        }
         for (const pkgId of createdPackageIds) {
+          // Ensure any child departures referencing this package are deleted before deleting the package
+          try {
+            const depsResp = await page.request.get(`/api/departures?packageId=${pkgId}&limit=50`, { headers });
+            if (depsResp.ok()) {
+              const depsJson = await depsResp.json();
+              for (const dep of depsJson?.data || []) {
+                if (dep?.id) {
+                  await page.request.delete(`/api/departures/${dep.id}`, { headers }).catch(() => undefined);
+                }
+              }
+            }
+          } catch {
+            // Continue package cleanup attempt
+          }
           await page.request.delete(`/api/packages/${pkgId}`, { headers }).catch(() => undefined);
         }
         for (const convId of createdConversationIds) {

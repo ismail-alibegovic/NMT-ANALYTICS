@@ -91,7 +91,7 @@ test.describe('Milestone 10 — Embedded AI Intelligence, Global Panel & Redesig
     await page.screenshot({ path: `${SCREENSHOT_DIR}/m10-full-workspace.png`, fullPage: false });
 
     // Toggle dark mode & language cleanly without crash
-    const langBtn = page.getByRole('button', { name: /BS|EN/i }).first();
+    const langBtn = page.getByTestId('language-toggle-btn').first();
     if (await langBtn.isVisible().catch(() => false)) {
       await langBtn.click();
       await expect(workspace).toBeVisible();

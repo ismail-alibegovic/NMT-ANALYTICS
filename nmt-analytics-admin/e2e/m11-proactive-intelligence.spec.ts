@@ -66,7 +66,7 @@ test.describe('Milestone 11 — Proactive Intelligence, Departure Readiness & Da
     }
 
     // Toggle EN -> BS and verify localized Proactive Intelligence heading
-    const langBtn = page.getByRole('button', { name: /^(BS|EN)$/i }).first();
+    const langBtn = page.getByTestId('language-toggle-btn').first();
     if (await langBtn.isVisible().catch(() => false)) {
       await langBtn.click();
       await expect(page.getByText(/Centar proaktivne inteligencije/i)).toBeVisible({ timeout: 10_000 });

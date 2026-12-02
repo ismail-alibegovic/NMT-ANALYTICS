@@ -51,11 +51,14 @@ export default function CommunicationHistoryPanel({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState(false);
 
-  const statusLabel: Record<CommunicationStatus, string> = {
-    sent: c.statusSent,
-    failed: c.statusFailed,
-    skipped: c.statusSkipped,
-  };
+  const statusLabel: Record<CommunicationStatus, string> = useMemo(
+    () => ({
+      sent: c.statusSent,
+      failed: c.statusFailed,
+      skipped: c.statusSkipped,
+    }),
+    [c.statusSent, c.statusFailed, c.statusSkipped],
+  );
 
   useEffect(() => {
     let mounted = true;

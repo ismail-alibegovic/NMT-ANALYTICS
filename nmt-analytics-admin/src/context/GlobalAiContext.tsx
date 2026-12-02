@@ -565,7 +565,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     },
-    [abortStream, upsertProposal, upsertWorkflow],
+    [abortStream, syncDocumentJob, upsertProposal, upsertWorkflow],
   );
 
   const removeConversation = useCallback(

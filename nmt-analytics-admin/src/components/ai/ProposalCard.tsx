@@ -41,8 +41,8 @@ export default function ProposalCard({
 }: ProposalCardProps) {
   const { t } = useT();
   const a = t.aiAssistant as Record<string, any>;
-  const fieldLabels = (a.fieldLabels || {}) as Record<string, string>;
-  const optionLabels = (a.optionLabels || {}) as Record<string, string>;
+  const fieldLabels = useMemo(() => (a.fieldLabels || {}) as Record<string, string>, [a.fieldLabels]);
+  const optionLabels = useMemo(() => (a.optionLabels || {}) as Record<string, string>, [a.optionLabels]);
   const validationMsgs = useMemo(
     () =>
       a.validation || {
@@ -62,7 +62,7 @@ export default function ProposalCard({
   const [rawJsonError, setRawJsonError] = useState<string | null>(null);
 
   const isDraft = proposal.status === 'draft';
-  const fields = AI_ACTION_SCHEMAS[proposal.action_type] || [];
+  const fields = useMemo(() => AI_ACTION_SCHEMAS[proposal.action_type] || [], [proposal.action_type]);
   const suggestedSet = new Set(suggestedFields);
 
   const validation = useMemo(
