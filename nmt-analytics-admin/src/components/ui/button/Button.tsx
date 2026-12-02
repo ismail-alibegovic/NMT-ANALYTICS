@@ -14,6 +14,7 @@ interface ButtonProps {
   type?: "button" | "submit" | "reset";
   title?: string; // Native HTML tooltip
   "aria-label"?: string;
+  "data-testid"?: string;
 }
 
 const Button: React.FC<ButtonProps> = ({
@@ -29,6 +30,7 @@ const Button: React.FC<ButtonProps> = ({
   type = "button",
   title,
   "aria-label": ariaLabel,
+  "data-testid": dataTestId,
 }) => {
   // Size Classes
   const sizeClasses = {
@@ -51,6 +53,7 @@ const Button: React.FC<ButtonProps> = ({
       type={type}
       title={title}
       aria-label={ariaLabel}
+      data-testid={dataTestId}
       className={`inline-flex items-center justify-center gap-2 rounded-lg transition ${className} ${sizeClasses[size]
         } ${variantClasses[variant]} ${disabled ? "cursor-not-allowed opacity-50" : ""
         }`}

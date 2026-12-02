@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router';
 import PageMeta from '../../components/common/PageMeta';
+import DocumentIntelligenceSection from '../../components/ai/DocumentIntelligenceSection';
+import { useOptionalGlobalAi } from '../../context/GlobalAiBridge';
 import { DataTable, Column, Pagination } from '../../components/ui/DataTable';
 import PageBreadCrumb from '../../components/common/PageBreadCrumb';
 import PageToolbar from '../../components/ui/PageToolbar';
@@ -48,6 +50,8 @@ export default function Documents() {
     const [uploadErrorKind, setUploadErrorKind] = useState<UploadErrorKind>(null);
     const deleteLock = useRef(false);
     const [deletingId, setDeletingId] = useState<string | null>(null);
+    const [activeTab, setActiveTab] = useState<'files' | 'intelligence'>('files');
+    const ai = useOptionalGlobalAi();
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
@@ -303,9 +307,41 @@ export default function Documents() {
                 className="hidden"
             />
 
-            <div className="mb-6">
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <PageBreadCrumb pageTitle={t.documents.title} />
+                {ai?.canUseAi && (
+                    <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('files')}
+                            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                                activeTab === 'files'
+                                    ? 'bg-brand-600 text-white'
+                                    : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'
+                            }`}
+                        >
+                            {t.documents.title}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('intelligence')}
+                            data-testid="documents-intelligence-tab"
+                            className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                                activeTab === 'intelligence'
+                                    ? 'bg-brand-600 text-white'
+                                    : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'
+                            }`}
+                        >
+                            {(t.documentIntelligence as Record<string, any> | undefined)?.tabTitle || 'Document Intelligence'}
+                        </button>
+                    </div>
+                )}
             </div>
+
+            {activeTab === 'intelligence' ? (
+                <DocumentIntelligenceSection />
+            ) : (
+            <>
 
             <PageToolbar
                 title={t.documents.title}
@@ -388,6 +424,8 @@ export default function Documents() {
                         />
                     )}
                 </>
+            )}
+            </>
             )}
         </>
     );

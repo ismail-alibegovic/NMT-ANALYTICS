@@ -311,6 +311,7 @@ const AssistantSchema = z.object({
     modelId: z.string().trim().min(1).max(160).optional(),
     activeProposalId: z.string().uuid().optional(),
     activeProposalPayload: z.record(z.string(), z.any()).optional(),
+    documentJobId: z.string().uuid().optional(),
     history: z.array(z.object({
         role: z.enum(['user', 'assistant']),
         content: z.string().min(1).max(4000),
@@ -617,9 +618,10 @@ async function persistConversationTurn(params: {
     entityRefs?: Record<string, any>;
     proposalId?: string | null;
     workflowId?: string | null;
+    documentJobId?: string | null;
     diagnostics?: Record<string, any>;
 }): Promise<string | null> {
-    const { orgId, userId, conversationId, question, answer, pageContext, richCards, entityRefs, proposalId, workflowId, diagnostics } = params;
+    const { orgId, userId, conversationId, question, answer, pageContext, richCards, entityRefs, proposalId, workflowId, documentJobId, diagnostics } = params;
     if (!userId) return conversationId || null;
 
     try {
@@ -689,6 +691,7 @@ async function persistConversationTurn(params: {
                 entity_refs: entityRefs || {},
                 proposal_id: proposalId || null,
                 workflow_id: workflowId || null,
+                document_job_id: documentJobId || null,
                 diagnostics: diagnostics || null,
             },
         ]);
@@ -739,10 +742,11 @@ async function prepareAssistantTurn(
           messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
           question: string;
           conversationId?: string;
+          documentJobId?: string;
           pageContext?: z.infer<typeof AssistantSchema>['pageContext'];
       }
 > {
-    const { question, locale, conversationId, providerId, modelId, activeProposalId, activeProposalPayload, history, pageContext } = input;
+    const { question, locale, conversationId, providerId, modelId, activeProposalId, activeProposalPayload, documentJobId, history, pageContext } = input;
     const orgId = req.orgId!;
     const userRole = req.user?.role || 'agent';
     const userId = req.user?.id || null;
@@ -1013,6 +1017,32 @@ async function prepareAssistantTurn(
         toolData,
     );
 
+    let attachedDocContext = '';
+    if (documentJobId) {
+        const { data: docJob } = await supabaseAdmin
+            .from('ai_document_jobs')
+            .select('id, file_name, document_type, status, processing_mode, edited_data, warnings, source_references')
+            .eq('id', documentJobId)
+            .eq('org_id', orgId)
+            .maybeSingle();
+        if (docJob) {
+            const safeEdited = { ...((docJob as any).edited_data || {}) };
+            delete safeEdited.rawRows;
+            if (safeEdited.id_document_number) {
+                const n = String(safeEdited.id_document_number);
+                safeEdited.id_document_number = n.length > 4 ? `***${n.slice(-4)}` : '[REDACTED]';
+            }
+            attachedDocContext = `ATTACHED_DOCUMENT_CONTEXT: ${JSON.stringify({
+                id: (docJob as any).id,
+                fileName: (docJob as any).file_name,
+                documentType: (docJob as any).document_type,
+                status: (docJob as any).status,
+                editedData: safeEdited,
+                warnings: (docJob as any).warnings || [],
+            })}`;
+        }
+    }
+
     const systemPrompt = [
         'You are Travline AI, a strictly grounded assistant embedded inside the Travline travel-agency operating system.',
         `Respond in ${locale === 'bs' ? 'Bosnian (bs)' : 'English (en)'}.`,
@@ -1028,6 +1058,7 @@ async function prepareAssistantTurn(
         pageResolution.focusedData ? `FOCUSED_ENTITY: ${JSON.stringify(pageResolution.focusedData)}` : '',
         `VERIFIED_ORG_SNAPSHOT: ${JSON.stringify(contextSnapshot)}`,
         `VERIFIED_TOOL_DATA: ${JSON.stringify(toolData)}`,
+        attachedDocContext,
     ].filter(Boolean).join('\n');
 
     const messages = [
@@ -1051,6 +1082,7 @@ async function prepareAssistantTurn(
         messages,
         question,
         conversationId,
+        documentJobId,
         pageContext,
     };
 }
@@ -1105,6 +1137,7 @@ router.post(
                 pageContext: turn.pageContext,
                 richCards: turn.richCards,
                 entityRefs: turn.entityRefs,
+                documentJobId: turn.documentJobId || null,
                 diagnostics: {
                     provider: completion.provider,
                     model: completion.model,
@@ -1260,6 +1293,7 @@ router.post(
                 pageContext: turn.pageContext,
                 richCards: turn.richCards,
                 entityRefs: turn.entityRefs,
+                documentJobId: turn.documentJobId || null,
                 diagnostics: {
                     provider: completion.provider,
                     model: completion.model,

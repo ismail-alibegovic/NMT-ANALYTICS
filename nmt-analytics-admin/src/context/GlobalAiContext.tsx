@@ -38,6 +38,7 @@ import {
   type AiModelDto,
   type AiProviderDto,
 } from '../api/aiProviders';
+import { uploadAiDocument, type AiDocumentJobDto } from '../api/aiDocuments';
 import { get } from '../api/client';
 import type { VerifiedEntityRef } from '../components/ai/AiMarkdown';
 import type { OrgPackageOption } from '../components/ai/ProposalCard';
@@ -72,6 +73,8 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const [proposalBusy, setProposalBusy] = useState(false);
   const [workflows, setWorkflows] = useState<AiWorkflowDto[]>([]);
   const [workflowBusy, setWorkflowBusy] = useState(false);
+  const [documentJobs, setDocumentJobs] = useState<AiDocumentJobDto[]>([]);
+  const [activeReviewDocumentId, setActiveReviewDocumentId] = useState<string | null>(null);
   const [packages, setPackages] = useState<OrgPackageOption[]>([]);
 
   const [showDiagnostics, setShowDiagnostics] = useState(false);
@@ -108,6 +111,8 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
       setActiveProposalId(null);
       setWorkflows([]);
       setWorkflowBusy(false);
+      setDocumentJobs([]);
+      setActiveReviewDocumentId(null);
       setPackages([]);
       setNoProvider(false);
       setRegisteredOverride(null);
@@ -233,6 +238,29 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     for (const w of workflows) map.set(w.id, w);
     return map;
   }, [workflows]);
+
+  const documentJobsById = useMemo(() => {
+    const map = new Map<string, AiDocumentJobDto>();
+    for (const doc of documentJobs) map.set(doc.id, doc);
+    return map;
+  }, [documentJobs]);
+
+  const syncDocumentJob = useCallback((doc: AiDocumentJobDto) => {
+    setDocumentJobs((prev) => {
+      const idx = prev.findIndex((x) => x.id === doc.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = doc;
+        return copy;
+      }
+      return [doc, ...prev];
+    });
+  }, []);
+
+  const removeDocumentJobState = useCallback((jobId: string) => {
+    setDocumentJobs((prev) => prev.filter((x) => x.id !== jobId));
+    setActiveReviewDocumentId((cur) => (cur === jobId ? null : cur));
+  }, []);
 
   const upsertWorkflow = useCallback((wf: AiWorkflowDto) => {
     setWorkflows((prev) => {
@@ -446,6 +474,46 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         for (const w of detail.workflows || []) {
           upsertWorkflow(w);
         }
+        for (const dj of detail.documentJobs || []) {
+          syncDocumentJob({
+            id: dj.id,
+            orgId: dj.org_id,
+            createdBy: dj.created_by,
+            documentId: dj.document_id ?? null,
+            conversationId: dj.conversation_id ?? null,
+            workflowId: dj.workflow_id ?? null,
+            fileName: dj.file_name,
+            mimeType: dj.mime_type,
+            fileSize: Number(dj.file_size || 0),
+            sha256Hash: dj.sha256_hash,
+            documentType: dj.document_type,
+            status: dj.status,
+            processingMode: dj.processing_mode,
+            providerDisclosureAcknowledged: Boolean(dj.provider_disclosure_acknowledged),
+            targetEntityType: dj.target_entity_type ?? null,
+            targetEntityId: dj.target_entity_id ?? null,
+            extractedData: dj.extracted_data || {},
+            editedData: dj.edited_data || dj.extracted_data || {},
+            validationIssues: Array.isArray(dj.validation_issues) ? dj.validation_issues : [],
+            warnings: Array.isArray(dj.warnings) ? dj.warnings : [],
+            sourceReferences: Array.isArray(dj.source_references) ? dj.source_references : [],
+            extractionVersion: Number(dj.extraction_version || 1),
+            approvalHash: dj.approval_hash ?? null,
+            approvedBy: dj.approved_by ?? null,
+            approvedAt: dj.approved_at ?? null,
+            version: Number(dj.version || 1),
+            importIdempotencyKey: dj.import_idempotency_key ?? null,
+            importResult: dj.import_result ?? null,
+            importedBy: dj.imported_by ?? null,
+            importedAt: dj.imported_at ?? null,
+            errorMessage: dj.error_message ?? null,
+            retentionExpiresAt: dj.retention_expires_at ?? null,
+            previewUrl: null,
+            previewExpiresInSeconds: null,
+            createdAt: dj.created_at,
+            updatedAt: dj.updated_at,
+          });
+        }
         setMessages(
           (detail.messages || []).map((m) => ({
             id: m.id,
@@ -455,6 +523,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
             richCards: m.structured_cards,
             proposalId: m.proposal_id || undefined,
             workflowId: m.workflow_id || undefined,
+            documentJobId: m.document_job_id || undefined,
             meta: m.diagnostics?.model
               ? `${m.diagnostics.provider || 'ai'} / ${m.diagnostics.routedModel || m.diagnostics.model} · ${m.diagnostics.usage?.totalTokens ?? 0} tokens${m.diagnostics.latencyMs ? ` · ${m.diagnostics.latencyMs}ms` : ''}`
               : undefined,
@@ -656,6 +725,60 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     [lang, upsertWorkflow],
   );
 
+  const openDocumentReview = useCallback(
+    (jobId: string, doc?: AiDocumentJobDto) => {
+      if (doc) syncDocumentJob(doc);
+      setActiveReviewDocumentId(jobId);
+    },
+    [syncDocumentJob],
+  );
+
+  const closeDocumentReview = useCallback(() => {
+    setActiveReviewDocumentId(null);
+  }, []);
+
+  const uploadDocumentInChat = useCallback(
+    async (
+      file: File,
+      opts?: { documentTypeHint?: string; targetEntityType?: string | null; targetEntityId?: string | null; openPanel?: boolean },
+    ): Promise<AiDocumentJobDto | null> => {
+      if (!canUseAi) return null;
+      if (opts?.openPanel) setIsPanelOpen(true);
+      setMessages((prev) => [
+        ...prev,
+        { id: `doc-u-${Date.now()}`, role: 'user', text: file.name },
+      ]);
+      setLoading(true);
+      try {
+        const res = await uploadAiDocument({
+          file,
+          documentTypeHint: opts?.documentTypeHint,
+          targetEntityType: opts?.targetEntityType ?? pageContext.entityType ?? null,
+          targetEntityId: opts?.targetEntityId ?? pageContext.entityId ?? null,
+          conversationId: activeConversationId,
+        });
+        syncDocumentJob(res.job);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `doc-a-${res.job.id}-${Date.now()}`,
+            role: 'assistant',
+            text: `${res.job.fileName} (${res.job.documentType})`,
+            documentJobId: res.job.id,
+          },
+        ]);
+        return res.job;
+      } catch (err: any) {
+        const msg = err?.response?.data?.message || err?.response?.data?.error?.message || err?.message || a.genericError;
+        setMessages((prev) => [...prev, { id: `doc-err-${Date.now()}`, role: 'error', text: msg }]);
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [a.genericError, activeConversationId, canUseAi, pageContext.entityId, pageContext.entityType, syncDocumentJob],
+  );
+
   const selectProvider = useCallback(
     (id: string) => {
       setSelectedProviderId(id);
@@ -707,6 +830,13 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     executeWorkflow: executeWorkflowAction,
     retryWorkflow: retryWorkflowAction,
     cancelWorkflow: cancelWorkflowAction,
+    documentJobsById,
+    activeReviewDocumentId,
+    openDocumentReview,
+    closeDocumentReview,
+    uploadDocumentInChat,
+    syncDocumentJob,
+    removeDocumentJobState,
     packages,
     showDiagnostics,
     setShowDiagnostics,

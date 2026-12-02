@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
 import PageToolbar from "../../components/ui/PageToolbar";
 import ContextualSignalsBanner from "../../components/ai/ContextualSignalsBanner";
+import ImportFromDocumentButton from "../../components/ai/ImportFromDocumentButton";
 import Button from "../../components/ui/button/Button";
 import { DataTable, Column } from "../../components/ui/DataTable";
 import EmptyState from "../../components/ui/EmptyState";
@@ -275,7 +276,10 @@ export default function Hotels() {
     <>
       <PageMeta title={`${tr.title} | Travline`} description={tr.description} />
       <PageToolbar title={tr.title} description={tr.description} hideSearch actions={
-        <Button variant="primary" onClick={() => setIsModalOpen(true)} className="flex items-center gap-2"><PlusIcon className="w-4 h-4" />{tr.add}</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <ImportFromDocumentButton documentTypeHint="hotel_offer" size="md" />
+          <Button variant="primary" onClick={() => setIsModalOpen(true)} className="flex items-center gap-2"><PlusIcon className="w-4 h-4" />{tr.add}</Button>
+        </div>
       } />
       <ContextualSignalsBanner module="hotels" />
       {loading ? (

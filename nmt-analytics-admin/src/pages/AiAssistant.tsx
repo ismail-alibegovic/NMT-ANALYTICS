@@ -33,6 +33,7 @@ export default function AiAssistant() {
     selectProvider,
     setSelectedModelId,
     aiEntitled,
+    uploadDocumentInChat,
   } = useGlobalAi();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -217,7 +218,12 @@ export default function AiAssistant() {
             {messages.length > 0 && (
               <AiSuggestedActions pageContext={pageContext} disabled={loading} compact onSelect={(p) => void sendMessage(p)} />
             )}
-            <AiComposer loading={loading} onSend={(text) => sendMessage(text)} onStop={abortStream} />
+            <AiComposer
+              loading={loading}
+              onSend={(text) => sendMessage(text)}
+              onUploadFile={(file) => uploadDocumentInChat(file)}
+              onStop={abortStream}
+            />
           </div>
         </footer>
       </div>

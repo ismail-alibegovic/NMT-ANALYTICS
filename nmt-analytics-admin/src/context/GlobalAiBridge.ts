@@ -8,6 +8,7 @@ import type {
   AiWorkflowTemplateKey,
 } from '../api/aiAssistant';
 import type { AiModelDto, AiProviderDto } from '../api/aiProviders';
+import type { AiDocumentJobDto } from '../api/aiDocuments';
 import type { VerifiedEntityRef } from '../components/ai/AiMarkdown';
 import type { OrgPackageOption } from '../components/ai/ProposalCard';
 
@@ -19,6 +20,7 @@ export interface AiChatMessage {
   richCards?: AiRichCard[];
   proposalId?: string;
   workflowId?: string;
+  documentJobId?: string;
   suggestedFields?: string[];
   meta?: string;
   streaming?: boolean;
@@ -75,6 +77,13 @@ export interface GlobalAiContextValue {
   executeWorkflow: (workflowId: string) => Promise<AiWorkflowDto | null>;
   retryWorkflow: (workflowId: string) => Promise<AiWorkflowDto | null>;
   cancelWorkflow: (workflowId: string, note?: string) => Promise<AiWorkflowDto | null>;
+  documentJobsById: Map<string, AiDocumentJobDto>;
+  activeReviewDocumentId: string | null;
+  openDocumentReview: (jobId: string, job?: AiDocumentJobDto) => void;
+  closeDocumentReview: () => void;
+  uploadDocumentInChat: (file: File, opts?: { documentTypeHint?: string; targetEntityType?: string | null; targetEntityId?: string | null; openPanel?: boolean }) => Promise<AiDocumentJobDto | null>;
+  syncDocumentJob: (job: AiDocumentJobDto) => void;
+  removeDocumentJobState: (jobId: string) => void;
   packages: OrgPackageOption[];
   showDiagnostics: boolean;
   setShowDiagnostics: (next: boolean) => void;

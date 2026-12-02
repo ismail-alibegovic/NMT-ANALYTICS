@@ -1,18 +1,21 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from 'react';
 import Button from '../ui/button/Button';
 import { useT } from '../../lib/i18n/context';
 
 interface AiComposerProps {
   loading: boolean;
   onSend: (text: string) => void | Promise<void>;
+  onUploadFile?: (file: File) => void | Promise<unknown>;
   onStop?: () => void;
   placeholder?: string;
 }
 
-export default function AiComposer({ loading, onSend, onStop, placeholder }: AiComposerProps) {
+export default function AiComposer({ loading, onSend, onUploadFile, onStop, placeholder }: AiComposerProps) {
   const { t } = useT();
   const a = t.aiAssistant as Record<string, any>;
+  const d = (t.documentIntelligence || {}) as Record<string, any>;
   const [text, setText] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const effectivePlaceholder = placeholder || a.placeholder;
 
@@ -35,8 +38,39 @@ export default function AiComposer({ loading, onSend, onStop, placeholder }: AiC
     }
   };
 
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (e.target) e.target.value = '';
+    if (file && onUploadFile) {
+      void onUploadFile(file);
+    }
+  };
+
   return (
     <form onSubmit={handleSubmit} className="flex items-end gap-2">
+      {onUploadFile && (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.xlsx,.csv,.docx"
+            onChange={handleFileChange}
+            data-testid="ai-composer-file-input"
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => fileInputRef.current?.click()}
+            aria-label={d.attachDocumentAria || 'Attach document'}
+            title={d.attachDocumentAria || 'Attach document'}
+            data-testid="ai-composer-attach-btn"
+            className="flex h-[44px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-gray-300 bg-white text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800"
+          >
+            📎
+          </button>
+        </>
+      )}
       <textarea
         rows={1}
         value={text}

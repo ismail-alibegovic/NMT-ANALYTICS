@@ -5,6 +5,7 @@ import AiRichCards from './AiRichCards';
 import AiSuggestedActions from './AiSuggestedActions';
 import ProposalCard from './ProposalCard';
 import WorkflowCard from './WorkflowCard';
+import DocumentExtractionCard from './DocumentExtractionCard';
 import { useGlobalAi } from '../../context/GlobalAiContext';
 import { useT } from '../../lib/i18n/context';
 
@@ -36,21 +37,28 @@ export default function AiConversationView({ compact = false, className = '' }: 
     executeWorkflow,
     retryWorkflow,
     cancelWorkflow,
+    documentJobsById,
+    openDocumentReview,
+    startWorkflow,
     packages,
     showDiagnostics,
   } = useGlobalAi();
 
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  // Only render a given proposal or workflow once in the thread, anchored to the latest message referencing it
+  // Only render a given proposal, workflow, or document job once in the thread, anchored to the latest message referencing it
   const latestMessageIdByProposalId = new Map<string, string>();
   const latestMessageIdByWorkflowId = new Map<string, string>();
+  const latestMessageIdByDocJobId = new Map<string, string>();
   for (const msg of messages) {
     if (msg.proposalId) {
       latestMessageIdByProposalId.set(msg.proposalId, msg.id);
     }
     if (msg.workflowId) {
       latestMessageIdByWorkflowId.set(msg.workflowId, msg.id);
+    }
+    if (msg.documentJobId) {
+      latestMessageIdByDocJobId.set(msg.documentJobId, msg.id);
     }
   }
 
@@ -76,6 +84,8 @@ export default function AiConversationView({ compact = false, className = '' }: 
           const showLinkedProposal = Boolean(linkedProposal && latestMessageIdByProposalId.get(linkedProposal.id) === m.id);
           const linkedWorkflow = m.workflowId ? workflowsById?.get(m.workflowId) : undefined;
           const showLinkedWorkflow = Boolean(linkedWorkflow && latestMessageIdByWorkflowId.get(linkedWorkflow.id) === m.id);
+          const linkedDocJob = m.documentJobId ? documentJobsById?.get(m.documentJobId) : undefined;
+          const showLinkedDocJob = Boolean(linkedDocJob && latestMessageIdByDocJobId.get(linkedDocJob.id) === m.id);
           return (
             <div key={m.id} className="space-y-2.5">
               <div
@@ -128,6 +138,20 @@ export default function AiConversationView({ compact = false, className = '' }: 
                   onExecute={executeWorkflow}
                   onRetry={retryWorkflow}
                   onCancel={cancelWorkflow}
+                />
+              )}
+              {showLinkedDocJob && linkedDocJob && (
+                <DocumentExtractionCard
+                  job={linkedDocJob}
+                  onReview={(jobId) => openDocumentReview(jobId, linkedDocJob)}
+                  onStartPackageWorkflow={(docJob) => {
+                    void startWorkflow({
+                      templateKey: 'package_builder',
+                      inputs: { documentJobId: docJob.id },
+                      entityType: docJob.targetEntityType,
+                      entityId: docJob.targetEntityId,
+                    });
+                  }}
                 />
               )}
             </div>

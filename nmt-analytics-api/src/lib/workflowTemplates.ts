@@ -284,6 +284,31 @@ export async function planWorkflowTemplate(
   const desc = WORKFLOW_TEMPLATES[templateKey];
   const isBs = ctx.locale === 'bs';
 
+  let mergedInputs = { ...rawInputs };
+  if (typeof rawInputs.documentJobId === 'string' && uuidOrNull(rawInputs.documentJobId)) {
+    const { data: docJob } = await supabaseAdmin
+      .from('ai_document_jobs')
+      .select('id, document_type, edited_data, target_entity_type, target_entity_id')
+      .eq('id', rawInputs.documentJobId)
+      .eq('org_id', ctx.orgId)
+      .maybeSingle();
+    if (docJob && (docJob as any).edited_data) {
+      const ed = (docJob as any).edited_data as Record<string, any>;
+      mergedInputs = {
+        name: ed.title || ed.hotel_name || mergedInputs.name,
+        destination: ed.destination || mergedInputs.destination,
+        startDate: ed.start_date || ed.check_in || mergedInputs.startDate,
+        endDate: ed.end_date || ed.check_out || mergedInputs.endDate,
+        durationDays: ed.duration_days || mergedInputs.durationDays,
+        departureId: (docJob as any).target_entity_type === 'departure' ? (docJob as any).target_entity_id : mergedInputs.departureId,
+        reservationId: (docJob as any).target_entity_type === 'reservation' ? (docJob as any).target_entity_id : mergedInputs.reservationId,
+        notes: ed.included_services || mergedInputs.notes,
+        ...mergedInputs,
+      };
+    }
+  }
+  rawInputs = mergedInputs;
+
   if (templateKey === 'departure_preparation') {
     const departureId = uuidOrNull(rawInputs.departureId ?? rawInputs.entityId);
     const notes = typeof rawInputs.notes === 'string' ? rawInputs.notes.trim().slice(0, 1000) : null;

@@ -4,6 +4,7 @@ import AiContextIndicator from './AiContextIndicator';
 import AiSuggestedActions from './AiSuggestedActions';
 import AiConversationView from './AiConversationView';
 import AiComposer from './AiComposer';
+import DocumentReviewModal from './DocumentReviewModal';
 import { useGlobalAi } from '../../context/GlobalAiContext';
 import { useT } from '../../lib/i18n/context';
 import { CloseIcon, ShootingStarIcon, TrashBinIcon } from '../../icons';
@@ -29,13 +30,42 @@ export default function AiAssistantPanel() {
     removeConversation,
     showDiagnostics,
     setShowDiagnostics,
+    uploadDocumentInChat,
+    documentJobsById,
+    activeReviewDocumentId,
+    closeDocumentReview,
+    syncDocumentJob,
+    removeDocumentJobState,
+    startWorkflow,
   } = useGlobalAi();
 
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  if (!canUseAi || !isPanelOpen) return null;
+  if (!canUseAi) return null;
+
+  const reviewModal = activeReviewDocumentId ? (
+    <DocumentReviewModal
+      jobId={activeReviewDocumentId}
+      initialJob={documentJobsById.get(activeReviewDocumentId) || null}
+      onClose={closeDocumentReview}
+      onJobUpdated={syncDocumentJob}
+      onJobDeleted={removeDocumentJobState}
+      onStartPackageWorkflow={(docJob) => {
+        closeDocumentReview();
+        void startWorkflow({
+          templateKey: 'package_builder',
+          inputs: { documentJobId: docJob.id },
+          entityType: docJob.targetEntityType,
+          entityId: docJob.targetEntityId,
+        });
+      }}
+    />
+  ) : null;
+
+  if (!isPanelOpen) return reviewModal;
 
   return (
+    <>
     <aside
       role="dialog"
       aria-label={a.pageTitle}
@@ -156,8 +186,15 @@ export default function AiAssistantPanel() {
         {messages.length > 0 && (
           <AiSuggestedActions pageContext={pageContext} disabled={loading} compact onSelect={(p) => void sendMessage(p)} />
         )}
-        <AiComposer loading={loading} onSend={(text) => sendMessage(text)} onStop={abortStream} />
+        <AiComposer
+          loading={loading}
+          onSend={(text) => sendMessage(text)}
+          onUploadFile={(file) => uploadDocumentInChat(file)}
+          onStop={abortStream}
+        />
       </div>
     </aside>
+    {reviewModal}
+    </>
   );
 }

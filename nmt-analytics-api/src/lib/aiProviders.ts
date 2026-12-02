@@ -21,9 +21,15 @@ export interface AiProviderConfig {
   timeoutMs?: number;
 }
 
+export interface AiChatImageInput {
+  mimeType: string;
+  base64: string;
+}
+
 export interface AiChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+  images?: AiChatImageInput[];
 }
 
 export interface AiToolDefinition {
@@ -295,6 +301,48 @@ export async function discoverAiModels(
   }
 }
 
+function mapOpenAiMessage(m: AiChatMessage): { role: AiChatMessage['role']; content: string | any[] } {
+  if (!m.images || m.images.length === 0) {
+    return { role: m.role, content: m.content };
+  }
+  return {
+    role: m.role,
+    content: [
+      { type: 'text', text: m.content },
+      ...m.images.map((img) => ({
+        type: 'image_url',
+        image_url: { url: `data:${img.mimeType};base64,${img.base64}` },
+      })),
+    ],
+  };
+}
+
+function mapAnthropicMessage(m: AiChatMessage): { role: string; content: string | any[] } {
+  if (!m.images || m.images.length === 0) {
+    return { role: m.role, content: m.content };
+  }
+  return {
+    role: m.role,
+    content: [
+      ...m.images.map((img) => ({
+        type: 'image',
+        source: { type: 'base64', media_type: img.mimeType, data: img.base64 },
+      })),
+      { type: 'text', text: m.content },
+    ],
+  };
+}
+
+function mapGeminiMessage(m: AiChatMessage): { role: string; parts: any[] } {
+  const parts: any[] = [{ text: m.content }];
+  if (m.images && m.images.length > 0) {
+    for (const img of m.images) {
+      parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
+    }
+  }
+  return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+}
+
 async function runOpenAiChatCompletionOnce(
   endpoint: string,
   config: AiProviderConfig,
@@ -314,7 +362,7 @@ async function runOpenAiChatCompletionOnce(
 
   const body: Record<string, any> = {
     model: config.model,
-    messages: messagesOverride || req.messages,
+    messages: (messagesOverride || req.messages).map(mapOpenAiMessage),
     temperature: req.temperature ?? 0.2,
     max_tokens: maxTokensOverride ?? req.maxTokens ?? 1024,
   };
@@ -520,7 +568,7 @@ export async function invokeAiCompletion(
 
     if (protocol === 'anthropic_messages') {
       const systemMsg = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
-      const nonSystem = req.messages.filter((m) => m.role !== 'system').map((m) => ({ role: m.role, content: m.content }));
+      const nonSystem = req.messages.filter((m) => m.role !== 'system').map(mapAnthropicMessage);
       const headers = {
         'Content-Type': 'application/json',
         ...buildProviderAuthHeaders(protocol, config.authMethod, config.apiKey, config.customHeaders),
@@ -563,7 +611,7 @@ export async function invokeAiCompletion(
     const systemMsg = req.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n\n');
     const contents = req.messages
       .filter((m) => m.role !== 'system')
-      .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+      .map(mapGeminiMessage);
     const headers = {
       'Content-Type': 'application/json',
       ...buildProviderAuthHeaders(protocol, config.authMethod, config.apiKey, config.customHeaders),

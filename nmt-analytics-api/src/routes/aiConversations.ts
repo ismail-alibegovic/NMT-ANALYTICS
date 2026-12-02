@@ -74,7 +74,7 @@ router.get(
 
     const { data: messages, error: msgErr } = await supabaseAdmin
       .from('ai_messages')
-      .select('id, role, content, structured_cards, entity_refs, proposal_id, workflow_id, diagnostics, created_at')
+      .select('id, role, content, structured_cards, entity_refs, proposal_id, workflow_id, document_job_id, diagnostics, created_at')
       .eq('conversation_id', id)
       .eq('org_id', req.orgId!)
       .eq('user_id', userId)
@@ -134,11 +134,25 @@ router.get(
       }
     }
 
+    const docJobIds = Array.from(
+      new Set((messages || []).map((m: any) => m.document_job_id).filter((did: any) => typeof did === 'string' && UUID_RE.test(did))),
+    );
+    let hydratedDocJobs: any[] = [];
+    if (docJobIds.length > 0) {
+      const { data: docRows } = await supabaseAdmin
+        .from('ai_document_jobs')
+        .select('*')
+        .eq('org_id', req.orgId!)
+        .in('id', docJobIds);
+      hydratedDocJobs = docRows || [];
+    }
+
     return res.json({
       conversation: conv,
       messages: messages || [],
       proposals: Object.values(proposalsById),
       workflows: hydratedWorkflows,
+      documentJobs: hydratedDocJobs,
     });
   },
 );

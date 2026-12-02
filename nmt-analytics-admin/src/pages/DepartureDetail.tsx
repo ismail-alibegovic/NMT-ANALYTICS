@@ -13,6 +13,7 @@ import AutoSeatingPanel from "../components/operations/AutoSeatingPanel";
 import DepartureAccommodationPanel from "../components/departures/DepartureAccommodationPanel";
 import DrustvaTab from "../components/operations/DrustvaTab";
 import ContextualSignalsBanner from "../components/ai/ContextualSignalsBanner";
+import ImportFromDocumentButton from "../components/ai/ImportFromDocumentButton";
 import DepartureReadinessCard from "../components/operations/DepartureReadinessCard";
 import CommunicationHistoryPanel from "../components/communications/CommunicationHistoryPanel";
 import ManualMessageComposer from "../components/communications/ManualMessageComposer";
@@ -1135,6 +1136,7 @@ export default function DepartureDetail() {
               <Button size="sm" onClick={() => navigate(`/reservations?departureId=${departure.id}`)} className="justify-center gap-2">
                 <ListIcon className="size-4" aria-hidden="true" /> {t.departure.reservationsBtn}
               </Button>
+              <ImportFromDocumentButton documentTypeHint="passenger_list" targetEntityType="departure" targetEntityId={departure.id} />
             </div>
           </div>
 

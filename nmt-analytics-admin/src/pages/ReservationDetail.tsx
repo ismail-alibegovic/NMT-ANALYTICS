@@ -8,6 +8,7 @@ import { DataTable, Column } from "../components/ui/DataTable";
 import CommunicationHistoryPanel from "../components/communications/CommunicationHistoryPanel";
 import ManualMessageComposer from "../components/communications/ManualMessageComposer";
 import ContextualSignalsBanner from "../components/ai/ContextualSignalsBanner";
+import ImportFromDocumentButton from "../components/ai/ImportFromDocumentButton";
 import { Modal } from "../components/ui/modal";
 import { useApp } from "../context/AppContext";
 import { hasAccess } from "../types/roles";
@@ -381,6 +382,7 @@ export default function ReservationDetail() {
             </Button>
             <Button size="sm" variant="outline" disabled={loading} onClick={handleDownloadVoucher}>{w.voucher}</Button>
             <Button size="sm" variant="outline" disabled={!canManagePayments || loading} onClick={handleDownloadInvoice}>{w.invoice}</Button>
+            <ImportFromDocumentButton documentTypeHint="passport" targetEntityType="reservation" targetEntityId={reservation.id} />
           </div>
         </div>
 

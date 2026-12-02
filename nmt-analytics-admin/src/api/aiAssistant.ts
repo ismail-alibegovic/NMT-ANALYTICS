@@ -236,6 +236,7 @@ export interface AiConversationMessage {
   entity_refs?: Record<string, VerifiedEntityRef>;
   proposal_id?: string | null;
   workflow_id?: string | null;
+  document_job_id?: string | null;
   diagnostics?: Record<string, any> | null;
   created_at: string;
 }
@@ -245,6 +246,7 @@ export interface AiConversationDetail {
   messages: AiConversationMessage[];
   proposals: AiActionProposalDto[];
   workflows?: AiWorkflowDto[];
+  documentJobs?: any[];
 }
 
 export type ExecutiveSignalCategory =
