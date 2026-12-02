@@ -118,6 +118,154 @@ async function resolveDefaultCatalogModel(providerId: string, fallbackModelId: s
   return fallbackModelId;
 }
 
+export type AiCapability = 'chat' | 'tools' | 'structuredOutput' | 'reasoning' | 'vision';
+
+export interface CapabilityProviderResolution {
+  provider: ResolvedAiProvider | null;
+  capabilitySource: 'verified' | 'advertised' | 'none';
+  reason?: 'NO_PROVIDER_CONFIGURED' | 'NO_CAPABLE_MODEL_CONFIGURED' | 'EXTERNAL_VISION_DISABLED';
+}
+
+function isLocalAiProviderRow(row: any): boolean {
+  if (row?.protocol === 'ollama_compatible') return true;
+  if (row?.base_url && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(String(row.base_url))) {
+    return true;
+  }
+  return false;
+}
+
+export function readCapabilityFlag(
+  caps: Record<string, any> | null | undefined,
+  capability: AiCapability,
+): boolean | undefined {
+  if (!caps || typeof caps !== 'object') return undefined;
+  if (typeof caps[capability] === 'boolean') return caps[capability];
+  if (capability === 'tools' && typeof caps.toolCalling === 'boolean') return caps.toolCalling;
+  return undefined;
+}
+
+async function isOrgExternalVisionEnabled(orgId: string): Promise<boolean> {
+  try {
+    const { data } = await supabaseAdmin
+      .from('ai_document_settings')
+      .select('allow_external_vision_processing')
+      .eq('org_id', orgId)
+      .maybeSingle();
+    return Boolean((data as any)?.allow_external_vision_processing);
+  } catch {
+    return false;
+  }
+}
+
+export async function resolveProviderForCapability(
+  orgId: string,
+  capability: AiCapability,
+  opts?: { allowExternalVisionProcessing?: boolean },
+): Promise<CapabilityProviderResolution> {
+  const [{ data: orgRows }, { data: platformRows }] = await Promise.all([
+    supabaseAdmin
+      .from('ai_providers')
+      .select(PROVIDER_SELECT_COLS)
+      .eq('scope', 'org')
+      .eq('org_id', orgId)
+      .eq('is_active', true)
+      .order('is_default', { ascending: false })
+      .order('priority', { ascending: true }),
+    supabaseAdmin
+      .from('ai_providers')
+      .select(PROVIDER_SELECT_COLS)
+      .eq('scope', 'platform')
+      .is('org_id', null)
+      .eq('is_active', true)
+      .order('is_default', { ascending: false })
+      .order('priority', { ascending: true }),
+  ]);
+
+  const candidates = [...(orgRows || []), ...(platformRows || [])];
+  if (candidates.length === 0) {
+    return { provider: null, capabilitySource: 'none', reason: 'NO_PROVIDER_CONFIGURED' };
+  }
+
+  let matchedVerified: { row: any; modelId: string } | null = null;
+  let matchedAdvertised: { row: any; modelId: string } | null = null;
+
+  for (const prov of candidates) {
+    let modelRows: any[] = [];
+    try {
+      const { data } = await supabaseAdmin
+        .from('ai_models')
+        .select('model_id, category, is_enabled, is_default_chat, is_default_tools, advertised_capabilities, verified_capabilities')
+        .eq('provider_id', prov.id)
+        .eq('is_enabled', true);
+      modelRows = data || [];
+    } catch {
+      modelRows = [];
+    }
+
+    const sortedModels = [...modelRows].sort((a, b) => {
+      const aDefault = a.model_id === prov.default_model || (capability === 'tools' ? a.is_default_tools : a.is_default_chat);
+      const bDefault = b.model_id === prov.default_model || (capability === 'tools' ? b.is_default_tools : b.is_default_chat);
+      return Number(Boolean(bDefault)) - Number(Boolean(aDefault));
+    });
+
+    for (const modelRow of sortedModels) {
+      const verifiedFlag = readCapabilityFlag(modelRow.verified_capabilities, capability);
+      const advertisedFlag = readCapabilityFlag(modelRow.advertised_capabilities, capability);
+
+      // Explicit negative verification permanently disqualifies this model for the capability.
+      if (verifiedFlag === false) continue;
+
+      if (verifiedFlag === true && !matchedVerified) {
+        matchedVerified = { row: prov, modelId: String(modelRow.model_id) };
+        break;
+      }
+
+      const explicitAdvertised =
+        advertisedFlag === true || (capability === 'vision' && modelRow.category === 'vision');
+      if (explicitAdvertised && !matchedAdvertised) {
+        matchedAdvertised = { row: prov, modelId: String(modelRow.model_id) };
+      }
+    }
+
+    if (matchedVerified) break;
+  }
+
+  const chosen = matchedVerified || matchedAdvertised;
+  if (chosen) {
+    if (capability === 'vision' && !isLocalAiProviderRow(chosen.row)) {
+      const allowed =
+        opts?.allowExternalVisionProcessing !== undefined
+          ? opts.allowExternalVisionProcessing
+          : await isOrgExternalVisionEnabled(orgId);
+      if (!allowed) {
+        return { provider: null, capabilitySource: 'none', reason: 'EXTERNAL_VISION_DISABLED' };
+      }
+    }
+
+    const hydrated = hydrateProviderRow(chosen.row, chosen.modelId);
+    // Keep fallbackModel disabled for strict capability-routed calls so failures do not degrade silently.
+    hydrated.fallbackModel = null;
+    return {
+      provider: hydrated,
+      capabilitySource: matchedVerified ? 'verified' : 'advertised',
+    };
+  }
+
+  // Never infer vision from model names or default chat fallbacks.
+  if (capability === 'vision') {
+    return { provider: null, capabilitySource: 'none', reason: 'NO_CAPABLE_MODEL_CONFIGURED' };
+  }
+
+  const fallbackActive = await resolveActiveAiProvider(orgId, capability === 'tools' ? 'tools' : 'chat');
+  if (!fallbackActive) {
+    return { provider: null, capabilitySource: 'none', reason: 'NO_PROVIDER_CONFIGURED' };
+  }
+  return {
+    provider: fallbackActive,
+    capabilitySource: 'advertised',
+  };
+}
+
 function hydrateProviderRow(row: any, modelId: string): ResolvedAiProvider {
   return {
     id: row.id,

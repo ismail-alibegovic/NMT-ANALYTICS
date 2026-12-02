@@ -1,6 +1,6 @@
 import { supabaseAdmin } from './supabase';
 import { classifyModel, type AiProviderType } from './aiProviders';
-import { resolveActiveAiProvider } from './aiProviderService';
+import { resolveActiveAiProvider, resolveProviderForCapability } from './aiProviderService';
 
 export interface OrgDocumentAiCapabilities {
   configured: boolean;
@@ -8,6 +8,9 @@ export interface OrgDocumentAiCapabilities {
   providerName: string | null;
   providerType: AiProviderType | null;
   modelId: string | null;
+  visionProviderId?: string | null;
+  visionModelId?: string | null;
+  visionCapabilitySource?: 'verified' | 'advertised' | 'none';
   text: boolean;
   vision: boolean;
   structuredOutput: boolean;
@@ -71,24 +74,33 @@ export async function getOrgDocumentSettings(orgId: string): Promise<OrgDocument
 }
 
 export async function resolveOrgDocumentAiCapabilities(orgId: string): Promise<OrgDocumentAiCapabilities> {
-  const [provider, settings] = await Promise.all([
+  const [provider, visionResolution, settings] = await Promise.all([
     resolveActiveAiProvider(orgId, 'tools'),
+    resolveProviderForCapability(orgId, 'vision', { allowExternalVisionProcessing: true }).catch(() => ({
+      provider: null,
+      capabilitySource: 'none' as const,
+      reason: 'NO_CAPABLE_MODEL_CONFIGURED' as const,
+    })),
     getOrgDocumentSettings(orgId),
   ]);
 
   if (!provider) {
+    const hasCatalogVision = Boolean(visionResolution.provider);
     return {
-      configured: false,
-      providerId: null,
-      providerName: null,
-      providerType: null,
-      modelId: null,
+      configured: hasCatalogVision,
+      providerId: visionResolution.provider?.id ?? null,
+      providerName: visionResolution.provider?.providerType ?? null,
+      providerType: visionResolution.provider?.providerType ?? null,
+      modelId: visionResolution.provider?.model ?? null,
+      visionProviderId: visionResolution.provider?.id ?? null,
+      visionModelId: visionResolution.provider?.model ?? null,
+      visionCapabilitySource: visionResolution.capabilitySource,
       text: false,
-      vision: false,
+      vision: hasCatalogVision,
       structuredOutput: false,
       fileInput: false,
       contextWindow: null,
-      externalProvider: false,
+      externalProvider: hasCatalogVision,
       allowExternalVisionProcessing: settings.allowExternalVisionProcessing,
       externalDisclosureAcknowledgedAt: settings.externalDisclosureAcknowledgedAt,
       retentionDays: settings.retentionDays,
@@ -129,8 +141,8 @@ export async function resolveOrgDocumentAiCapabilities(orgId: string): Promise<O
 
   const fallbackClassification = classifyModel(provider.model).advertisedCapabilities;
   const text = Boolean(modelCaps?.chat ?? fallbackClassification.chat ?? true);
-  // Strict capability check: only enable vision when explicitly verified or clearly classified on provider
-  const vision = Boolean(modelCaps?.vision ?? fallbackClassification.vision ?? false);
+  // Strict capability routing: never infer vision from model names or fallback heuristics
+  const vision = Boolean(visionResolution.provider);
   const structuredOutput = Boolean(modelCaps?.structuredOutput ?? fallbackClassification.structuredOutput ?? true);
   const fileInput = provider.providerType === 'gemini' || provider.providerType === 'openai' || provider.providerType === 'anthropic';
 
@@ -144,6 +156,9 @@ export async function resolveOrgDocumentAiCapabilities(orgId: string): Promise<O
     providerName: providerName || provider.providerType,
     providerType: provider.providerType,
     modelId: provider.model,
+    visionProviderId: visionResolution.provider?.id ?? null,
+    visionModelId: visionResolution.provider?.model ?? null,
+    visionCapabilitySource: visionResolution.capabilitySource,
     text,
     vision,
     structuredOutput,
@@ -155,8 +170,8 @@ export async function resolveOrgDocumentAiCapabilities(orgId: string): Promise<O
     retentionDays: settings.retentionDays,
     visionFallbackMessage: vision
       ? settings.allowExternalVisionProcessing
-        ? 'Configured model supports vision and external document vision processing is authorized by your organization.'
-        : 'Configured model supports vision, but external vision processing requires explicit organization opt-in in Document Settings. Falling back to deterministic + manual review.'
-      : 'Configured AI model does not advertise image/vision capability. Deterministic text/MRZ/table extraction will run and images will enter manual side-by-side review.',
+        ? `Vision model (${visionResolution.provider?.model}) is available (${visionResolution.capabilitySource}) and external document vision processing is authorized by your organization.`
+        : `Vision model (${visionResolution.provider?.model}) is available, but external vision processing requires explicit organization opt-in in Document Settings. Falling back to deterministic + manual review.`
+      : 'No enabled AI model with verified or configured image/vision capability is active. Deterministic text/MRZ/table extraction will run and images will enter manual side-by-side review.',
   };
 }

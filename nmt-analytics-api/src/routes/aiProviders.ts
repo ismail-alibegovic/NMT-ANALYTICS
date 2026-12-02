@@ -15,7 +15,7 @@ import {
   executeOrgAiCompletion,
   executeOrgAiCompletionStream,
 } from '../lib/aiProviderService';
-import { discoverAiModels, invokeAiCompletion, type AiProtocol } from '../lib/aiProviders';
+import { discoverAiModels, invokeAiCompletion, redactSecretTokens, type AiProtocol } from '../lib/aiProviders';
 
 const router = Router();
 
@@ -740,6 +740,142 @@ router.patch('/platform/ai-models/:id', authenticateToken, requirePlatformAdmin,
   }
 
   return res.json(data);
+});
+
+router.post('/platform/ai-models/:id/test', authenticateToken, requirePlatformAdmin, async (req: Request, res: Response) => {
+  const { data: modelRow, error: fetchErr } = await supabaseAdmin
+    .from('ai_models')
+    .select('*, ai_providers(*)')
+    .eq('id', req.params.id)
+    .single();
+  if (fetchErr || !modelRow) return apiError(res, 404, 'NOT_FOUND', 'AI model not found');
+
+  const p = (modelRow as any).ai_providers;
+  if (!p) return apiError(res, 404, 'NOT_FOUND', 'Parent AI provider not found');
+
+  const startedAt = Date.now();
+  const checkedAt = new Date().toISOString();
+  const prevVerified =
+    modelRow.verified_capabilities && typeof modelRow.verified_capabilities === 'object'
+      ? { ...(modelRow.verified_capabilities as Record<string, any>) }
+      : {};
+  const advertised =
+    modelRow.advertised_capabilities && typeof modelRow.advertised_capabilities === 'object'
+      ? (modelRow.advertised_capabilities as Record<string, any>)
+      : {};
+
+  if (modelRow.category === 'embedding' || modelRow.category === 'audio_asr' || modelRow.category === 'audio_tts') {
+    const latencyMs = Date.now() - startedAt;
+    const nextVerified = {
+      ...prevVerified,
+      chat: false,
+      lastCheckedAt: checkedAt,
+      lastStatus: 'skipped_non_chat',
+      lastLatencyMs: latencyMs,
+      lastError: null,
+    };
+    await supabaseAdmin
+      .from('ai_models')
+      .update({ verified_capabilities: nextVerified, updated_at: checkedAt })
+      .eq('id', modelRow.id);
+
+    return res.json({
+      ok: true,
+      id: modelRow.id,
+      modelId: modelRow.model_id,
+      routedModel: modelRow.model_id,
+      latencyMs,
+      verifiedCapabilities: nextVerified,
+      advertisedCapabilities: advertised,
+      diagnostics: `Non-chat model (${modelRow.category}) registered; text chat ping skipped.`,
+    });
+  }
+
+  try {
+    const apiKey = decryptSecret(p.encrypted_api_key);
+    const customHeaders = parseEncryptedCustomHeaders(p.custom_headers_encrypted);
+
+    const completion = await invokeAiCompletion(
+      {
+        providerType: p.provider_type,
+        protocol: p.protocol as AiProtocol,
+        authMethod: p.auth_method || 'bearer',
+        apiKey,
+        model: modelRow.model_id,
+        baseUrl: p.base_url,
+        customHeaders,
+        timeoutMs: p.request_timeout_ms || 30000,
+      },
+      {
+        messages: [{ role: 'user', content: 'Reply concisely with: OK' }],
+        temperature: 0,
+        maxTokens: 128,
+      },
+    );
+
+    if (!completion.text.trim() && !completion.toolCalls?.length) {
+      throw new Error('Model responded with empty content');
+    }
+
+    const latencyMs = Date.now() - startedAt;
+    const routedModel = completion.routedModel || completion.model || modelRow.model_id;
+    const nextVerified: Record<string, any> = {
+      ...prevVerified,
+      chat: true,
+      lastCheckedAt: checkedAt,
+      lastStatus: 'ok',
+      lastLatencyMs: latencyMs,
+      lastError: null,
+      routedModel,
+    };
+    if (modelRow.category === 'reasoning') {
+      nextVerified.reasoning = true;
+    }
+
+    await supabaseAdmin
+      .from('ai_models')
+      .update({ verified_capabilities: nextVerified, updated_at: checkedAt })
+      .eq('id', modelRow.id);
+
+    return res.json({
+      ok: true,
+      id: modelRow.id,
+      modelId: modelRow.model_id,
+      routedModel,
+      latencyMs,
+      verifiedCapabilities: nextVerified,
+      advertisedCapabilities: advertised,
+      diagnostics: `OK (${latencyMs}ms) -> ${routedModel}: "${completion.text.trim().slice(0, 80)}"`,
+    });
+  } catch (err: any) {
+    const latencyMs = Date.now() - startedAt;
+    const rawMsg = String(err?.message || 'Model test failed').slice(0, 300);
+    const msg = redactSecretTokens(rawMsg);
+    const nextVerified: Record<string, any> = {
+      ...prevVerified,
+      chat: false,
+      lastCheckedAt: checkedAt,
+      lastStatus: 'failed',
+      lastLatencyMs: latencyMs,
+      lastError: msg,
+    };
+
+    await supabaseAdmin
+      .from('ai_models')
+      .update({ verified_capabilities: nextVerified, updated_at: checkedAt })
+      .eq('id', modelRow.id);
+
+    return res.status(502).json({
+      ok: false,
+      id: modelRow.id,
+      modelId: modelRow.model_id,
+      latencyMs,
+      verifiedCapabilities: nextVerified,
+      advertisedCapabilities: advertised,
+      diagnostics: msg,
+      error: msg,
+    });
+  }
 });
 
 const playgroundSchema = z.object({

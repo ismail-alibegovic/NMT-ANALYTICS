@@ -69,6 +69,7 @@ export interface AiModelDto {
   is_default_tools: boolean;
   is_fallback: boolean;
   advertised_capabilities: Record<string, boolean>;
+  verified_capabilities?: Record<string, any>;
   context_window: number | null;
   pricing_type: 'token' | 'per_request' | 'free' | 'unknown';
   input_cost_per_1m: number | null;
@@ -203,6 +204,23 @@ export async function updatePlatformAiModel(
   payload: { isEnabled?: boolean; isDefaultChat?: boolean; isDefaultTools?: boolean; isFallback?: boolean },
 ): Promise<AiModelDto> {
   const { data } = await patch<AiModelDto>(`/platform/ai-models/${id}`, payload);
+  return data;
+}
+
+export interface TestPlatformAiModelResult {
+  ok: boolean;
+  id: string;
+  modelId: string;
+  routedModel?: string;
+  latencyMs: number;
+  verifiedCapabilities?: Record<string, any>;
+  advertisedCapabilities?: Record<string, any>;
+  diagnostics?: string;
+  error?: string;
+}
+
+export async function testPlatformAiModel(id: string): Promise<TestPlatformAiModelResult> {
+  const { data } = await post<TestPlatformAiModelResult>(`/platform/ai-models/${id}/test`, {}, AI_LONG_TIMEOUT);
   return data;
 }
 

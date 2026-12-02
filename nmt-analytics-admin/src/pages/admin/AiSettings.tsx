@@ -16,6 +16,7 @@ import {
   updatePlatformAiProvider,
   deletePlatformAiProvider,
   testPlatformAiProvider,
+  testPlatformAiModel,
   discoverPlatformAiModels,
   listPlatformAiModels,
   createManualPlatformModel,
@@ -103,8 +104,10 @@ export default function AiSettings() {
   const [apiKey, setApiKey] = useState('');
   const [saving, setSaving] = useState(false);
   const [testingId, setTestingId] = useState<string | null>(null);
+  const [testingModelId, setTestingModelId] = useState<string | null>(null);
   const [discoveringId, setDiscoveringId] = useState<string | null>(null);
   const [testResultById, setTestResultById] = useState<Record<string, string>>({});
+  const [modelDiagnosticsById, setModelDiagnosticsById] = useState<Record<string, string>>({});
 
   // Model catalog filters & manual registration
   const [modelSearch, setModelSearch] = useState('');
@@ -341,6 +344,33 @@ export default function AiSettings() {
       showError(extractErrorMsg(err, s.discoveryUnsupported));
     } finally {
       setDiscoveringId(null);
+    }
+  };
+
+  const handleTestModel = async (m: AiModelDto) => {
+    setTestingModelId(m.id);
+    try {
+      const res = await testPlatformAiModel(m.id);
+      if (res.ok) {
+        setModelDiagnosticsById((prev) => ({
+          ...prev,
+          [m.id]: res.diagnostics || `${s.modelTestOk} (${res.latencyMs}ms)`,
+        }));
+        showSuccess(`${m.model_id}: ${s.modelTestOk} (${res.latencyMs}ms)`);
+      } else {
+        setModelDiagnosticsById((prev) => ({
+          ...prev,
+          [m.id]: res.diagnostics || res.error || s.modelTestFailed,
+        }));
+        showError(res.error || s.modelTestFailed);
+      }
+      await loadAll();
+    } catch (err: any) {
+      const msg = extractErrorMsg(err, s.modelTestFailed);
+      setModelDiagnosticsById((prev) => ({ ...prev, [m.id]: msg }));
+      showError(msg);
+    } finally {
+      setTestingModelId(null);
     }
   };
 
@@ -871,6 +901,7 @@ export default function AiSettings() {
                   <th className="py-2 pr-3">Model ID</th>
                   <th className="py-2 pr-3">Provider</th>
                   <th className="py-2 pr-3">Category</th>
+                  <th className="py-2 pr-3">{s.colCapabilities}</th>
                   <th className="py-2 pr-3">Routing</th>
                   <th className="py-2 pr-3">Pricing</th>
                   <th className="py-2 pr-3">Status</th>
@@ -878,11 +909,43 @@ export default function AiSettings() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                {filteredModels.map((m) => (
+                {filteredModels.map((m) => {
+                  const verified = (m.verified_capabilities || {}) as Record<string, any>;
+                  const advertised = (m.advertised_capabilities || {}) as Record<string, boolean>;
+                  const capKeys = [
+                    { key: 'chat', label: 'chat', adv: Boolean(advertised.chat), ver: verified.chat },
+                    { key: 'tools', label: 'tools', adv: Boolean(advertised.toolCalling), ver: verified.tools ?? verified.toolCalling },
+                    { key: 'structuredOutput', label: 'json', adv: Boolean(advertised.structuredOutput), ver: verified.structuredOutput },
+                    { key: 'reasoning', label: 'reasoning', adv: Boolean(advertised.reasoning), ver: verified.reasoning },
+                    { key: 'vision', label: 'vision', adv: Boolean(advertised.vision || m.category === 'vision'), ver: verified.vision },
+                  ].filter((c) => c.adv || c.ver === true || c.ver === false);
+                  const lastStatus = typeof verified.lastStatus === 'string' ? verified.lastStatus : null;
+                  const lastLatency = typeof verified.lastLatencyMs === 'number' ? verified.lastLatencyMs : null;
+                  const inlineDiag = modelDiagnosticsById[m.id];
+
+                  return (
                   <tr key={m.id}>
                     <td className="py-2.5 pr-3 font-mono font-medium text-gray-900 dark:text-white">{m.model_id}</td>
                     <td className="py-2.5 pr-3">{m.ai_providers?.display_name || '—'}</td>
                     <td className="py-2.5 pr-3"><Badge size="sm" color={m.category === 'chat' || m.category === 'reasoning' ? 'info' : 'light'}>{m.category}</Badge></td>
+                    <td className="py-2.5 pr-3">
+                      <div className="flex flex-wrap gap-1">
+                        {capKeys.map((c) => (
+                          <Badge
+                            key={c.key}
+                            size="sm"
+                            color={c.ver === true ? 'success' : c.ver === false ? 'error' : 'light'}
+                          >
+                            {c.label} · {c.ver === true ? s.verifiedBadge : s.advertisedBadge}
+                          </Badge>
+                        ))}
+                      </div>
+                      {(lastStatus || inlineDiag) && (
+                        <div className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                          {inlineDiag || `${s.lastCheckedLabel}: ${lastStatus}${lastLatency !== null ? ` (${lastLatency}ms)` : ''}`}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-3 space-x-1">
                       {m.is_default_chat && <Badge size="sm" color="success">{s.defaultChatBadge}</Badge>}
                       {m.is_default_tools && <Badge size="sm" color="info">{s.defaultToolsBadge}</Badge>}
@@ -891,6 +954,14 @@ export default function AiSettings() {
                     <td className="py-2.5 pr-3">{m.pricing_type}</td>
                     <td className="py-2.5 pr-3"><Badge size="sm" color={m.is_enabled ? 'success' : 'light'}>{m.is_enabled ? s.active : s.inactive}</Badge></td>
                     <td className="py-2.5 pr-3 flex flex-wrap gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={testingModelId === m.id}
+                        onClick={() => void handleTestModel(m)}
+                      >
+                        {testingModelId === m.id ? s.testingModel : s.testModel}
+                      </Button>
                       {(m.category === 'chat' || m.category === 'reasoning') && (
                         <>
                           {!m.is_default_chat && (
@@ -913,7 +984,8 @@ export default function AiSettings() {
                       </Button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -14,7 +14,7 @@ import {
 } from './documentSecurity';
 import { findTd3MrzLines, parseTd3Mrz, type ParsedTd3PassportMrz } from './passportMrz';
 import type { OrgDocumentAiCapabilities } from './aiProviderCapabilities';
-import { executeOrgAiCompletion } from './aiProviderService';
+import { executeOrgAiCompletion, resolveProviderForCapability } from './aiProviderService';
 
 export const AI_DOCUMENT_TYPES = [
   'passport',
@@ -1242,6 +1242,24 @@ async function runOptionalAiStructuredAssist(params: {
     };
   }
 
+  let overrideProvider: Awaited<ReturnType<typeof resolveProviderForCapability>>['provider'] = null;
+  if (useVision) {
+    const visionResolution = await resolveProviderForCapability(orgId, 'vision', {
+      allowExternalVisionProcessing: allowVision,
+    }).catch(() => ({ provider: null, capabilitySource: 'none' as const, reason: 'NO_CAPABLE_MODEL_CONFIGURED' as const }));
+    if (!visionResolution.provider) {
+      return {
+        usedMode: 'manual_fallback',
+        fields: null,
+        warning:
+          visionResolution.reason === 'EXTERNAL_VISION_DISABLED'
+            ? 'External image vision processing is not enabled/acknowledged; image placed in manual side-by-side review.'
+            : 'No AI model with verified or configured image/vision capability is active; image placed in manual side-by-side review.',
+      };
+    }
+    overrideProvider = visionResolution.provider;
+  }
+
   if (!useVision && textContent.trim().length < 20) {
     return { usedMode: null, fields: null };
   }
@@ -1289,7 +1307,7 @@ async function runOptionalAiStructuredAssist(params: {
         maxTokens: 900,
       },
       fetch,
-      undefined,
+      overrideProvider || undefined,
       'tools',
     );
 
