@@ -275,7 +275,8 @@ export const en = {
     backToHome: 'Back to home',
   },
   dashboard: {
-    title: 'Dashboard Overview', description: 'Track your business performance and metrics',
+    title: 'Analytics', description: 'Revenue, conversion, occupancy, and commercial performance metrics',
+    viewReports: 'View Reports',
     totalRevenue: 'Total Revenue', totalBookings: 'Total Bookings',
     totalCustomers: 'Total Clients', avgBooking: 'Avg Booking',
     cancelRate: 'Cancel Rate', revenueTrend: 'Revenue Trend',
@@ -3904,6 +3905,8 @@ applyProposal: 'Apply Proposal',
   aiWorkflows: {
     activeSectionTitle: 'Active Business Workflows',
     activeSectionSubtitle: 'Resume multi-step preparations, approvals, or follow-ups in one click',
+    noActiveWorkflows: 'No active workflows in progress',
+    completedSectionTitle: 'Recent completed workflows',
     resumeInAi: 'Open Workflow',
     prepareDepartureBtn: 'Prepare Departure Workflow',
     signalActions: {

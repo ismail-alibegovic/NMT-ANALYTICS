@@ -272,7 +272,8 @@ export const bs: Translations = {
     backToHome: 'Nazad na početnu',
   },
   dashboard: {
-    title: 'Kontrolna tabla', description: 'Pregled poslovanja vaše agencije',
+    title: 'Analitika', description: 'Prihod, konverzija, popunjenost i pokazatelji komercijalnog učinka',
+    viewReports: 'Otvori izvještaje',
     totalRevenue: 'Ukupan prihod', totalBookings: 'Ukupno rezervacija',
     totalCustomers: 'Ukupno klijenata', avgBooking: 'Prosječna vrijednost',
     cancelRate: 'Stopa otkazivanja', revenueTrend: 'Prihod tokom vremena',
@@ -3904,6 +3905,8 @@ applyProposal: 'Primijeni prijedlog',
   aiWorkflows: {
     activeSectionTitle: 'Aktivni poslovni tokovi rada',
     activeSectionSubtitle: 'Nastavite višestepene pripreme, odobrenja ili praćenja jednim klikom',
+    noActiveWorkflows: 'Trenutno nema aktivnih tokova rada',
+    completedSectionTitle: 'Nedavno završeni tokovi rada',
     resumeInAi: 'Otvori tok rada',
     prepareDepartureBtn: 'Pokreni pripremu polaska',
     signalActions: {

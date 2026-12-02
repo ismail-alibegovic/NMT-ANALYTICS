@@ -83,52 +83,55 @@ export default function DashboardIntelligenceCard({ variant = 'dashboard' }: Das
     return (
       <section
         data-testid="hub-intelligence-strip"
-        className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-gray-200/90 bg-white/95 px-4 py-3 shadow-xs dark:border-gray-800 dark:bg-white/[0.03] lg:flex-row lg:items-center lg:justify-between"
+        className="mb-5 rounded-2xl border border-gray-200/90 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-white/[0.03] space-y-3"
       >
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
-            <ShootingStarIcon className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-xs font-semibold text-gray-900 dark:text-white">{d.title}</p>
-            <p className="truncate text-[11px] text-gray-500 dark:text-gray-400">
-              {firstName ? `${firstName} · ${d.greeting}` : d.subtitle}
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
+              <ShootingStarIcon className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-gray-900 dark:text-white">{d.title}</p>
+              <p className="truncate text-xs text-gray-500 dark:text-gray-400">
+                {firstName ? `${firstName} · ${d.greeting}` : d.subtitle}
+              </p>
+            </div>
           </div>
+
+          <Link
+            to="/ai-assistant"
+            className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400 shrink-0"
+          >
+            {d.openWorkspace} →
+          </Link>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex flex-1 items-center gap-2 lg:max-w-md">
+        <form onSubmit={handleSubmit} className="flex items-center gap-2">
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={d.inputPlaceholder}
             aria-label={d.inputPlaceholder}
-            className="h-9 min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50/60 px-3 text-xs text-gray-900 placeholder:text-gray-400 focus:border-brand-400 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white dark:placeholder:text-gray-500"
+            className="h-10 min-w-0 flex-1 rounded-xl border border-gray-200 bg-gray-50/70 px-3.5 text-sm text-gray-900 placeholder:text-gray-400 focus:border-brand-400 focus:bg-white focus:outline-hidden dark:border-gray-700 dark:bg-gray-900 dark:text-white dark:placeholder:text-gray-500"
           />
-          <Button type="submit" size="sm" disabled={ai.loading || !input.trim()}>
-            {d.askButton}
+          <Button type="submit" size="sm" disabled={ai.loading || !input.trim()} className="h-10 shrink-0 px-4">
+            {a.sendButton || d.askButton}
           </Button>
         </form>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {quickPrompts.slice(0, 2).map((qp) => (
+          {quickPrompts.slice(0, 3).map((qp) => (
             <button
               key={qp.id}
               type="button"
               disabled={ai.loading}
               onClick={() => void handleAsk(qp.prompt)}
-              className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-[11px] font-medium text-gray-700 hover:border-brand-300 hover:text-brand-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200"
+              className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-700 transition hover:border-brand-300 hover:bg-brand-50/60 hover:text-brand-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:border-brand-500/40"
             >
               {qp.label}
             </button>
           ))}
-          <Link
-            to="/ai-assistant"
-            className="rounded-lg px-2 py-1.5 text-[11px] font-semibold text-brand-600 hover:underline dark:text-brand-400"
-          >
-            {d.openWorkspace} →
-          </Link>
         </div>
       </section>
     );
