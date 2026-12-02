@@ -293,7 +293,16 @@ layer(base);
   color utility to any element that depends on these defaults.
 */
 @layer base {
-  :root { color-scheme: light; }
+  :root {
+    color-scheme: light;
+    --z-sticky: 20;
+    --z-shell: 30;
+    --z-drawer-backdrop: 40;
+    --z-drawer: 50;
+    --z-dropdown: 55;
+    --z-modal: 60;
+    --z-toast: 100000;
+  }
   :root.dark { color-scheme: dark; }
 
   *,
@@ -308,7 +317,7 @@ layer(base);
     cursor: pointer;
   }
   body {
-    @apply relative font-normal font-outfit z-1 bg-gray-50;
+    @apply relative font-normal font-outfit z-1 bg-gray-50 text-gray-900 dark:bg-gray-950 dark:text-gray-100;
   }
 }
 

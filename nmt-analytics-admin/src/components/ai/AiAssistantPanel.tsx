@@ -16,8 +16,12 @@ export default function AiAssistantPanel() {
     canUseAi,
     isPanelOpen,
     isExpanded,
+    dockedWidth,
+    canDock,
+    viewportWidth,
     closePanel,
     toggleExpanded,
+    setPanelWidth,
     pageContext,
     messages,
     loading,
@@ -64,18 +68,75 @@ export default function AiAssistantPanel() {
 
   if (!isPanelOpen) return reviewModal;
 
+  const isDocked = (canDock ?? ((viewportWidth ?? 1440) >= 1024)) && !isExpanded;
+  const maxResizeWidth = Math.max(380, Math.min(650, (viewportWidth ?? 1440) - 76 - 480));
+  const safeDockedWidth = dockedWidth ?? Math.min(440, maxResizeWidth);
+
+  const startPointerResize = (startX: number) => {
+    const startWidth = safeDockedWidth;
+    const onMove = (ev: MouseEvent) => {
+      const delta = startX - ev.clientX;
+      setPanelWidth?.(Math.min(maxResizeWidth, startWidth + delta));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
     <>
     <aside
-      role="dialog"
+      role={isDocked ? 'complementary' : 'dialog'}
+      aria-modal={!isDocked ? true : undefined}
       aria-label={a.pageTitle}
       data-testid="global-ai-panel"
-      className={`fixed z-[100000] flex flex-col border-gray-200 bg-white shadow-2xl transition-all duration-200 dark:border-gray-800 dark:bg-gray-950 ${
-        isExpanded
-          ? 'inset-0'
-          : 'inset-0 sm:inset-auto sm:top-0 sm:right-0 sm:bottom-0 sm:w-[440px] sm:max-w-[92vw] sm:border-l'
-      }`}
+      data-docked={isDocked ? 'true' : 'false'}
+      style={isDocked ? { width: `${safeDockedWidth}px` } : undefined}
+      className={
+        isDocked
+          ? 'relative sticky top-0 z-[var(--z-shell)] flex h-screen shrink-0 flex-col border-l border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-gray-950'
+          : `fixed z-[var(--z-drawer)] flex flex-col border-gray-200 bg-white shadow-2xl transition-all duration-200 dark:border-gray-800 dark:bg-gray-950 ${
+              isExpanded
+                ? 'inset-0'
+                : 'inset-0 sm:inset-auto sm:top-0 sm:right-0 sm:bottom-0 sm:w-[440px] sm:max-w-[92vw] sm:border-l'
+            }`
+      }
     >
+      {isDocked && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={a.resizePanel || 'Resize assistant panel'}
+          aria-valuemin={380}
+          aria-valuemax={maxResizeWidth}
+          aria-valuenow={safeDockedWidth}
+          tabIndex={0}
+          data-testid="ai-panel-resizer"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            startPointerResize(e.clientX);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft') {
+              e.preventDefault();
+              setPanelWidth?.(Math.min(maxResizeWidth, safeDockedWidth + 24));
+            } else if (e.key === 'ArrowRight') {
+              e.preventDefault();
+              setPanelWidth?.(Math.max(380, safeDockedWidth - 24));
+            }
+          }}
+          className="absolute inset-y-0 -left-1.5 z-10 w-3 cursor-col-resize group flex items-center justify-center focus:outline-none"
+        >
+          <span className="h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-brand-400/70 group-focus-visible:bg-brand-500" />
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">

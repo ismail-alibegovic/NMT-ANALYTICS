@@ -292,7 +292,7 @@ export default function DocumentReviewModal({
   return (
     <div
       data-testid="document-review-modal"
-      className="fixed inset-0 z-[100001] flex items-center justify-center bg-black/60 p-2 sm:p-4 overflow-x-hidden"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/60 p-2 sm:p-4 overflow-x-hidden"
       role="dialog"
       aria-modal="true"
     >

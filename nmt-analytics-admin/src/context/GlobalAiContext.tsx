@@ -44,6 +44,31 @@ import type { VerifiedEntityRef } from '../components/ai/AiMarkdown';
 import type { OrgPackageOption } from '../components/ai/ProposalCard';
 import { resolveAiContextFromLocation } from '../lib/aiContextResolver';
 
+const AI_PANEL_WIDTH_KEY = 'travline_ai_panel_width';
+const AI_PANEL_MIN_WIDTH = 380;
+const AI_PANEL_MAX_WIDTH = 650;
+const AI_PANEL_DEFAULT_WIDTH = 440;
+
+function clampPanelWidth(w: number): number {
+  if (!Number.isFinite(w)) return AI_PANEL_DEFAULT_WIDTH;
+  return Math.max(AI_PANEL_MIN_WIDTH, Math.min(AI_PANEL_MAX_WIDTH, Math.round(w)));
+}
+
+function readStoredPanelWidth(): number {
+  try {
+    const raw = localStorage.getItem(AI_PANEL_WIDTH_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= AI_PANEL_MIN_WIDTH) {
+        return clampPanelWidth(parsed);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return AI_PANEL_DEFAULT_WIDTH;
+}
+
 export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const { userContext } = useApp();
   const { t, lang } = useT();
@@ -57,6 +82,10 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const [noProvider, setNoProvider] = useState(false);
   const [isPanelOpen, setIsPanelOpen] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [panelWidth, setPanelWidthState] = useState<number>(() => readStoredPanelWidth());
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440,
+  );
   const [registeredOverride, setRegisteredOverride] = useState<Partial<AiPageContext> | null>(null);
 
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
@@ -779,6 +808,28 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     [a.genericError, activeConversationId, canUseAi, pageContext.entityId, pageContext.entityType, syncDocumentJob],
   );
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setViewportWidth(window.innerWidth);
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const setPanelWidth = useCallback((width: number) => {
+    const next = clampPanelWidth(width);
+    setPanelWidthState(next);
+    try {
+      localStorage.setItem(AI_PANEL_WIDTH_KEY, String(next));
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const canDock = !isExpanded && viewportWidth >= 1024;
+  const maxSafeDockWidth = Math.max(AI_PANEL_MIN_WIDTH, Math.min(AI_PANEL_MAX_WIDTH, viewportWidth - 76 - 480));
+  const dockedWidth = canDock ? Math.min(panelWidth, maxSafeDockWidth) : panelWidth;
+
   const selectProvider = useCallback(
     (id: string) => {
       setSelectedProviderId(id);
@@ -794,10 +845,15 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     noProvider,
     isPanelOpen,
     isExpanded,
+    panelWidth,
+    dockedWidth,
+    canDock,
+    viewportWidth,
     openPanel: () => setIsPanelOpen(true),
     closePanel: () => setIsPanelOpen(false),
     togglePanel: () => setIsPanelOpen((v) => !v),
     toggleExpanded: () => setIsExpanded((v) => !v),
+    setPanelWidth,
     pageContext,
     registerPageContext: setRegisteredOverride,
     messages,

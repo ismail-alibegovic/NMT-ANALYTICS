@@ -41,10 +41,15 @@ export interface GlobalAiContextValue {
   noProvider: boolean;
   isPanelOpen: boolean;
   isExpanded: boolean;
+  panelWidth: number;
+  dockedWidth: number;
+  canDock: boolean;
+  viewportWidth: number;
   openPanel: () => void;
   closePanel: () => void;
   togglePanel: () => void;
   toggleExpanded: () => void;
+  setPanelWidth: (width: number) => void;
   pageContext: AiPageContext;
   registerPageContext: (ctx: Partial<AiPageContext> | null) => void;
   messages: AiChatMessage[];

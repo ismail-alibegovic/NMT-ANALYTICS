@@ -222,23 +222,28 @@ const AppSidebar: React.FC = () => {
 
   return (
     <aside
-      className={`fixed mt-16 flex flex-col lg:mt-0 top-0 px-5 left-0 bg-white dark:bg-gray-900 dark:border-gray-800 text-gray-900 h-screen transition-all duration-300 ease-in-out z-50 border-r border-gray-200 
-        ${isExpanded || isMobileOpen ? "w-[290px]" : isHovered ? "w-[290px]" : "w-[90px]"}
-        ${isMobileOpen ? "translate-x-0" : "-translate-x-full"}
-        lg:translate-x-0`}
+      data-testid="app-sidebar"
+      className={`fixed inset-y-0 left-0 z-[var(--z-drawer)] lg:static lg:z-[var(--z-shell)] shrink-0 transition-[width,transform] duration-200 ease-in-out
+        ${isMobileOpen ? "translate-x-0 w-[264px]" : "-translate-x-full w-[264px]"}
+        lg:translate-x-0 ${isExpanded ? "lg:w-[260px]" : "lg:w-[76px]"}`}
       onMouseEnter={() => !isExpanded && setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
+      <div
+        className={`flex h-screen lg:sticky lg:top-0 flex-col bg-white dark:bg-gray-900 text-gray-900 border-r border-gray-200 dark:border-gray-800 px-3.5 transition-[width] duration-200 ${
+          !isExpanded && isHovered && !isMobileOpen ? "lg:w-[260px] shadow-xl z-[var(--z-drawer)]" : "w-full"
+        }`}
+      >
       {/* Logo */}
-      <div className={`py-8 flex flex-col gap-2 ${!isExpanded && !isHovered ? "lg:justify-center" : "justify-start px-2"}`}>
-        <Link to="/" className="flex items-center gap-3">
+      <div className={`py-5 flex items-center gap-2 ${!isExpanded && !isHovered && !isMobileOpen ? "lg:justify-center" : "justify-start px-2"}`}>
+        <Link to="/home" className="flex items-center gap-3 min-w-0">
           <img
             src="/images/brand/travline-icon.svg"
             alt="Travline"
             className="h-8 w-8 rounded-lg object-contain shrink-0"
           />
           {(isExpanded || isHovered || isMobileOpen) && (
-            <span className="text-xl font-bold text-gray-900 dark:text-white truncate">
+            <span className="text-lg font-bold tracking-tight text-gray-900 dark:text-white truncate">
               Travline
             </span>
           )}
@@ -246,19 +251,20 @@ const AppSidebar: React.FC = () => {
       </div>
 
       {/* All nav groups */}
-      <div className="flex flex-col overflow-y-auto duration-300 ease-linear no-scrollbar">
-        <nav className="mb-6 flex flex-col gap-6">
+      <div className="flex flex-1 flex-col overflow-y-auto duration-300 ease-linear no-scrollbar pb-4">
+        <nav className="mb-4 flex flex-col gap-5">
           {visibleGroups.map((group) => (
             <div key={group.label}>
               <h2
-                className={`mb-2 text-xs uppercase flex leading-[20px] text-gray-400 font-semibold tracking-wider ${!isExpanded && !isHovered ? "lg:justify-center" : "justify-start"}`}
+                className={`mb-1.5 text-[11px] uppercase flex leading-[18px] text-gray-400 dark:text-gray-500 font-semibold tracking-wider ${!isExpanded && !isHovered && !isMobileOpen ? "lg:justify-center" : "justify-start px-2"}`}
               >
-                {isExpanded || isHovered || isMobileOpen ? group.label : <HorizontaLDots className="size-6" />}
+                {isExpanded || isHovered || isMobileOpen ? group.label : <HorizontaLDots className="size-5" />}
               </h2>
               {renderMenuItems(group.items)}
             </div>
           ))}
         </nav>
+      </div>
       </div>
     </aside>
   );
