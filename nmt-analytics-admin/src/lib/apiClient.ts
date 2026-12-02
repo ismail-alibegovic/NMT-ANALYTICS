@@ -342,4 +342,32 @@ export async function del<T = any>(url: string, config?: any): Promise<{ data: T
   }
 }
 
+export function getApiBaseUrl(): string {
+  return baseURL;
+}
+
+export function getApiAuthToken(): string | null {
+  let token = localStorage.getItem('nmt_auth_token') || localStorage.getItem('nmt_token');
+  if (!token) {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.includes('-auth-token')) {
+          const val = localStorage.getItem(key);
+          if (val) {
+            const parsed = JSON.parse(val);
+            if (parsed.access_token) {
+              token = parsed.access_token;
+              break;
+            }
+          }
+        }
+      }
+    } catch {
+      // silent
+    }
+  }
+  return token;
+}
+
 export default api;

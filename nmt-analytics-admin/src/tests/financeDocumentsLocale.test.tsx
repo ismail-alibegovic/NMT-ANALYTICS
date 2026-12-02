@@ -101,21 +101,10 @@ vi.mock('../components/charts/DonutChart', () => ({
 
 vi.mock('../components/common/PageMeta', () => ({ default: () => null }));
 vi.mock('../components/common/PageBreadCrumb', () => ({ default: ({ pageTitle }: { pageTitle: string }) => <div>{pageTitle}</div> }));
-vi.mock('../icons', () => ({
-  DollarLineIcon: () => null,
-  BoxIconLine: () => null,
-  ArrowDownIcon: () => null,
-  AlertIcon: () => null,
-  DownloadIcon: () => null,
-  TrashBinIcon: () => null,
-  PlusIcon: () => null,
-  ArrowRightIcon: () => null,
-  CheckLineIcon: () => null,
-  FileIcon: () => null,
-  DocsIcon: () => null,
-  PageIcon: () => null,
-  SearchIcon: () => null,
-}));
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('../icons');
+  return Object.fromEntries(Object.keys(actual).map((k) => [k, () => null]));
+});
 
 import UnifiedPayments from '../pages/admin/UnifiedPayments';
 import Receipts from '../pages/operations/Receipts';

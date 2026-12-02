@@ -1,5 +1,7 @@
 import QuickStart from "../../components/hub/QuickStart";
-import { useEffect, useMemo, useState } from "react";
+import DashboardIntelligenceCard from "../../components/dashboard/DashboardIntelligenceCard";
+import ActiveWorkflowsCard from "../../components/dashboard/ActiveWorkflowsCard";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { Link } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
@@ -19,15 +21,10 @@ import {
   DollarLineIcon,
   TableIcon,
   BoxIconLine,
-  PieChartIcon,
-  UserCircleIcon,
-  GroupIcon,
   CheckCircleIcon,
-  LockIcon,
-  AlertIcon,
 } from "../../icons";
 import { useApp } from "../../context/AppContext";
-import { hasAccess, UserRole } from "../../types/roles";
+import { hasAccess } from "../../types/roles";
 import { useT } from "../../lib/i18n/context";
 import { logger } from "../../utils/logger";
 import { useQuickCreate } from "../../context/QuickCreateContext";
@@ -130,7 +127,7 @@ const relativeDayLabel = (iso: string, lang: Lang) => {
 /* ───────────────────────── Neumorphic primitives ───────────────────────── */
 
 const neuCard =
-  "relative rounded-2xl border border-gray-200/80 bg-white/95 shadow-sm transition-all dark:border-gray-800/80 dark:bg-white/[0.03]";
+  "relative rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-gray-900";
 
 const neuInset =
   "rounded-xl bg-gray-50/80 dark:bg-white/[0.04]";
@@ -240,6 +237,8 @@ const HomeHub: React.FC = () => {
   const { userContext } = useApp();
   const { t, lang } = useT();
   const hub = t.hub;
+  const hubRef = useRef(hub);
+  hubRef.current = hub;
   const { openQuickCreate } = useQuickCreate();
 
   const [overview, setOverview] = useState<OverviewAnalyticsV2 | null>(null);
@@ -259,21 +258,21 @@ const HomeHub: React.FC = () => {
   const orgName = userContext?.org?.name;
   const showFinance = hasAccess("manager", role);
 
-  const now = new Date();
+  const now = useMemo(() => new Date(), []);
   const greeting = useMemo(() => {
     const h = now.getHours();
     if (h < 5) return hub.good_night;
     if (h < 12) return hub.good_morning;
     if (h < 18) return hub.good_afternoon;
     return hub.good_evening;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hub.good_night, hub.good_morning, hub.good_afternoon, hub.good_evening]);
+  }, [now, hub.good_night, hub.good_morning, hub.good_afternoon, hub.good_evening]);
 
   const dateLine = fmtDateLine(now, lang);
 
   useEffect(() => {
     let active = true;
     (async () => {
+      const h = hubRef.current;
       try {
         const today = new Date();
         const todayISO = today.toISOString().split("T")[0];
@@ -304,64 +303,59 @@ const HomeHub: React.FC = () => {
           const alerts: ReadinessAlert[] = [];
 
           for (const row of nearDeparturesList) {
-            const label = row.departureLabel || hub.untitledDeparture;
+            const label = row.departureLabel || h.untitledDeparture;
 
-            // 1. Unconfirmed suppliers (manager-only, populated if user can view suppliers)
             if ((row.supplierIssues || 0) > 0) {
               alerts.push({
                 id: `suppliers-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertSupplierConfirmations.replace("{count}", String(row.supplierIssues)),
+                label: h.alertSupplierConfirmations.replace("{count}", String(row.supplierIssues)),
                 urgency: "attention",
                 href: `/departures/${row.departureId}?tab=finance`,
               });
             }
 
-            // 2. Flight unconfigured
             if (row.hasFlight && !row.flightConfigured) {
               alerts.push({
                 id: `flight-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertFlightMissing,
+                label: h.alertFlightMissing,
                 urgency: "urgent",
                 href: `/departures/${row.departureId}?tab=overview`,
               });
             }
 
-            // 3. Document issues
             if (row.needTravelDocuments && (row.documentIssues || 0) > 0) {
               alerts.push({
                 id: `documents-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertDocumentsAttention.replace("{count}", String(row.documentIssues)),
+                label: h.alertDocumentsAttention.replace("{count}", String(row.documentIssues)),
                 urgency: "urgent",
                 href: `/departures/${row.departureId}?tab=passengers`,
               });
             }
 
-            // 4. Seating unassigned (bus transport)
             if (row.hasBusTransport && (row.unassignedSeats || 0) > 0) {
               alerts.push({
                 id: `seating-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertSeatingUnassigned.replace("{count}", String(row.unassignedSeats)),
+                label: h.alertSeatingUnassigned.replace("{count}", String(row.unassignedSeats)),
                 urgency: "attention",
                 href: `/departures/${row.departureId}?tab=passengers`,
               });
             }
 
-            // 5. Accommodation
             if (row.hasAccommodation) {
               if (!row.accommodationConfigured) {
                 alerts.push({
                   id: `rooming-config-${row.departureId}`,
                   departureId: row.departureId,
                   departureLabel: label,
-                  label: hub.alertRoomingMissingConfig,
+                  label: h.alertRoomingMissingConfig,
                   urgency: "attention",
                   href: `/departures/${row.departureId}?tab=hotels`,
                 });
@@ -371,7 +365,7 @@ const HomeHub: React.FC = () => {
                     id: `group-split-${row.departureId}`,
                     departureId: row.departureId,
                     departureLabel: label,
-                    label: hub.alertGroupSplit.replace("{count}", String(row.splitOrPartialGroups)),
+                    label: h.alertGroupSplit.replace("{count}", String(row.splitOrPartialGroups)),
                     urgency: "attention",
                     href: `/departures/${row.departureId}?tab=hotels`,
                   });
@@ -381,7 +375,7 @@ const HomeHub: React.FC = () => {
                     id: `rooming-unassigned-${row.departureId}`,
                     departureId: row.departureId,
                     departureLabel: label,
-                    label: hub.alertRoomingUnassigned.replace("{count}", String(row.unassignedAccommodation)),
+                    label: h.alertRoomingUnassigned.replace("{count}", String(row.unassignedAccommodation)),
                     urgency: "attention",
                     href: `/departures/${row.departureId}?tab=hotels`,
                   });
@@ -389,13 +383,12 @@ const HomeHub: React.FC = () => {
               }
             }
 
-            // 6. Capacity full
             if (row.isCapacityFull && (row.capacity || 0) > 0) {
               alerts.push({
                 id: `capacity-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertCapacityFull
+                label: h.alertCapacityFull
                   .replace("{booked}", String(row.booked || 0))
                   .replace("{capacity}", String(row.capacity || 0)),
                 urgency: "normal",
@@ -525,22 +518,12 @@ const HomeHub: React.FC = () => {
 
   const activeCount = overview?.reservations_count || 0;
   const paidCount = overview?.paid_count || 0;
-
-  const workspaces = [
-    { label: hub.finTitle, href: "/payments", icon: PieChartIcon, minRole: "manager" as UserRole },
-    { label: hub.sysTitle, href: "/admin/audit-logs", icon: LockIcon, minRole: "director" as UserRole },
-  ].filter((s) => hasAccess(s.minRole, role));
-
-  const shortcuts = [
-    { label: hub.sReservations, href: "/reservations", icon: TableIcon },
-    { label: hub.sPackages, href: "/packages", icon: BoxIconLine },
-    { label: hub.sCalendar, href: "/operations/calendar", icon: CalenderIcon },
-    { label: hub.sCustomers, href: "/customers", icon: GroupIcon },
-    { label: hub.sReports, href: "/reports", icon: PieChartIcon, minRole: "manager" as UserRole },
-    { label: hub.sBranding, href: "/settings", icon: UserCircleIcon, minRole: "director" as UserRole },
-  ].filter((s) => !s.minRole || hasAccess(s.minRole, role));
-
   const bookingsList = bookingsTab === "upcoming" ? upcoming : past;
+  const showMiniTrendChart =
+    !loading &&
+    !financeError &&
+    !hasMixedCurrencies &&
+    grossPoints.filter((pt) => Number(pt) > 0).length >= 4;
   const nearDepartures = useMemo(
     () =>
       allDepartures.filter((departure) => {
@@ -605,17 +588,17 @@ const HomeHub: React.FC = () => {
     <>
       <PageMeta title={`Travline — ${hub.title}`} description={hub.subtitle} />
 
-      <div className="mx-auto flex min-h-[calc(100dvh-65px)] w-full max-w-[1380px] flex-col px-4 py-5 md:px-6 md:py-6 lg:h-[calc(100dvh-130px)] lg:min-h-0 lg:overflow-hidden">
+      <div className="mx-auto flex w-full max-w-[1380px] flex-col">
           {/* ── Masthead ─────────────────────────────────────────────── */}
-          <header className="mb-6 flex items-center justify-between gap-4">
+          <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3.5">
               <span
-                className="relative inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-600 text-lg font-bold text-white shadow-md shadow-brand-500/20"
+                className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-lg font-bold text-white shadow-xs"
               >
                 {(orgName || "T").charAt(0).toUpperCase()}
               </span>
               <div className="min-w-0">
-                <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-2xl font-bold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[1.75rem]">
+                <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-2xl font-bold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[1.7rem]">
                   <span>
                     {greeting}
                     <span className="text-brand-500">.</span>
@@ -624,7 +607,7 @@ const HomeHub: React.FC = () => {
                     {dateLine}
                   </span>
                 </h1>
-                <p className="mt-0.5 truncate text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">
+                <p className="mt-0.5 truncate text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
                   {orgName || "Travline"} · {hub.title}
                 </p>
               </div>
@@ -632,14 +615,16 @@ const HomeHub: React.FC = () => {
             <button
               onClick={openQuickCreate}
               aria-label={hub.focusNewReservation}
-              className="group inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 text-sm font-semibold text-white shadow-sm shadow-brand-500/25 transition-all hover:bg-brand-600 hover:shadow-md hover:shadow-brand-500/30 active:scale-[0.98] sm:h-11 sm:w-auto sm:px-5 sm:py-2.5"
+              className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white shadow-xs transition-all hover:bg-brand-600 active:scale-[0.98]"
             >
-              <span className="text-xl leading-none sm:hidden">+</span>
-              <PlusIcon className="hidden size-4 sm:block" />
-              <span className="hidden sm:inline">{hub.focusNewReservation}</span>
-              <ArrowRightIcon className="size-3.5 -translate-x-1 opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
+              <PlusIcon className="size-4" />
+              <span>{hub.focusNewReservation}</span>
             </button>
           </header>
+
+          <DashboardIntelligenceCard variant="hub" />
+
+          <ActiveWorkflowsCard />
 
           {showFinance && availableCurrencies.length > 1 && (
             <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -662,22 +647,31 @@ const HomeHub: React.FC = () => {
             </div>
           )}
 
-          {/* ── Single-viewport 3-column grid ───────────────────────── */}
+          {/* ── Daily Operational Workspace ───────────────────────────── */}
           {isNewOrg ? <QuickStart /> : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.05fr)_300px] lg:overflow-hidden">
-            {/* ════ COL 1 — Today's work + Departures ════ */}
-            <div className="flex min-w-0 flex-col gap-5 lg:min-h-0">
-              <Panel className="flex shrink-0 flex-col overflow-hidden p-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            {/* ════ COL 1 — Needs Attention + Upcoming Departures ════ */}
+            <div className="flex min-w-0 flex-col gap-5">
+              <Panel className="flex flex-col p-5">
                 <div className="mb-3.5 flex items-start justify-between gap-4">
                   <div>
                     <SectionLabel>{hub.needsAttentionTitle || hub.todayQueueTitle}</SectionLabel>
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hub.needsAttentionSubtitle || hub.todayQueueSubtitle}</p>
                   </div>
-                  {!loading && !queueError && (
-                    <span className="flex size-6 items-center justify-center rounded-full bg-brand-50 text-xs font-bold tabular-nums text-brand-600 ring-4 ring-brand-500/10 dark:bg-brand-500/20 dark:text-brand-300">
-                      {todayWork.length}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {!loading && !queueError && (
+                      <span className="flex size-6 items-center justify-center rounded-full bg-brand-50 text-xs font-bold tabular-nums text-brand-600 ring-2 ring-brand-500/10 dark:bg-brand-500/20 dark:text-brand-300">
+                        {todayWork.length}
+                      </span>
+                    )}
+                    <Link
+                      to="/reservations?status=pending"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                    >
+                      {hub.viewAll}
+                      <ArrowRightIcon className="size-3" />
+                    </Link>
+                  </div>
                 </div>
                 {!loading && !queueError && (
                   <div className="mb-3.5 flex flex-wrap gap-2">
@@ -702,11 +696,11 @@ const HomeHub: React.FC = () => {
                     {[0, 1, 2].map((item) => <div key={item} className="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.04]" />)}
                   </div>
                 ) : queueError ? (
-                  <div className="flex min-h-[116px] items-center rounded-xl border border-rose-200 bg-rose-50/80 px-4 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+                  <div className="flex min-h-[100px] items-center rounded-xl border border-rose-200 bg-rose-50/80 px-4 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
                     {hub.needsAttentionError || hub.todayQueueError}
                   </div>
                 ) : todayWork.length === 0 ? (
-                  <div className="flex min-h-[116px] items-center gap-3 rounded-xl border border-emerald-200/60 bg-emerald-50/60 px-4 dark:border-emerald-900/30 dark:bg-emerald-500/10">
+                  <div className="flex min-h-[100px] items-center gap-3 rounded-xl border border-emerald-200/60 bg-emerald-50/60 px-4 dark:border-emerald-900/30 dark:bg-emerald-500/10">
                     <CheckCircleIcon className="size-5 text-emerald-500" />
                     <div>
                       <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">{hub.needsAttentionClear || hub.todayQueueClear}</p>
@@ -714,7 +708,7 @@ const HomeHub: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <ul className="-mx-2 max-h-[196px] space-y-1 overflow-y-auto pr-1">
+                  <ul className="-mx-2 space-y-1">
                     {todayWork.map((item) => {
                       const Icon = item.kind === "reservation" ? TableIcon : item.kind === "departure" ? CalenderIcon : item.kind === "payment" ? DollarLineIcon : BoxIconLine;
                       const tone = item.urgency === "urgent" ? "bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-500/20" : item.urgency === "attention" ? "bg-amber-50 text-amber-600 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20" : "bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-500/10 dark:text-brand-400 dark:ring-brand-500/20";
@@ -735,49 +729,54 @@ const HomeHub: React.FC = () => {
                 )}
               </Panel>
 
-              {/* Bookings panel */}
-              <Panel className="flex min-h-0 flex-1 flex-col p-5">
-                <div className="mb-3.5 flex shrink-0 items-center justify-between gap-4">
+              {/* Departures list */}
+              <Panel className="flex flex-col p-5">
+                <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
                   <SectionLabel>{hub.recentDepartures}</SectionLabel>
-                  <div className={`flex items-center gap-1 rounded-xl p-1 bg-gray-100/80 dark:bg-gray-800/80`}>
-                    {(["upcoming", "past"] as const).map((tab) => (
-                      <button
-                        key={tab}
-                        onClick={() => setBookingsTab(tab)}
-                        className={`rounded-lg px-3 py-1 text-[0.72rem] font-semibold transition-all ${
-                          bookingsTab === tab
-                            ? "bg-brand-500 text-white shadow-xs"
-                            : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
-                        }`}
-                      >
-                        {tab === "upcoming" ? hub.upcomingDeparturesTab : hub.pastDeparturesTab}
-                      </button>
-                    ))}
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1 rounded-xl p-1 bg-gray-100/80 dark:bg-gray-800/80">
+                      {(["upcoming", "past"] as const).map((tab) => (
+                        <button
+                          key={tab}
+                          onClick={() => setBookingsTab(tab)}
+                          className={`rounded-lg px-3 py-1 text-[0.72rem] font-semibold transition-all ${
+                            bookingsTab === tab
+                              ? "bg-brand-500 text-white shadow-xs"
+                              : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                          }`}
+                        >
+                          {tab === "upcoming" ? hub.upcomingDeparturesTab : hub.pastDeparturesTab}
+                        </button>
+                      ))}
+                    </div>
+                    <Link
+                      to="/departures"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                    >
+                      {hub.viewAll}
+                      <ArrowRightIcon className="size-3" />
+                    </Link>
                   </div>
                 </div>
 
-                {/* Combo chart */}
-                <div className="mb-3.5 shrink-0 overflow-hidden rounded-xl border border-gray-100 bg-gray-50/50 p-1 dark:border-gray-800 dark:bg-white/[0.02]">
-                  {loading ? (
-                    <div className={`h-[96px] w-full animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.04]`} />
-                  ) : financeError ? (
-                    <div className="flex h-[96px] items-center justify-center px-4">
-                      <p className="text-xs text-rose-600 dark:text-rose-400">{hub.financeLoadError}</p>
-                    </div>
-                  ) : hasMixedCurrencies ? (
-                    <div className="flex h-[96px] items-center justify-center px-4">
-                      <p className="text-xs text-gray-400 dark:text-gray-500">{t.reports.selectCurrency}</p>
-                    </div>
-                  ) : grossPoints.length >= 2 ? (
-                    <ComboChart bars={grossPoints} line={revenuePoints} height={96} ariaLabel={t.dashboard.bookingsTrend} />
-                  ) : (
-                    <div className="flex h-[96px] items-center justify-center px-4">
-                      <p className="text-xs font-medium text-gray-400 dark:text-gray-500">{hub.quietPeriod}</p>
-                    </div>
-                  )}
-                </div>
+                {/* Only render trend combo chart when meaningfully populated (>= 4 non-zero points) or showing error/currency prompt */}
+                {loading ? (
+                  <div className="mb-3.5 h-[88px] w-full animate-pulse rounded-xl bg-gray-100 dark:bg-white/[0.04]" />
+                ) : financeError ? (
+                  <div className="mb-3.5 flex h-[64px] items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/50 px-4 dark:border-rose-800/40 dark:bg-rose-950/20">
+                    <p className="text-xs text-rose-600 dark:text-rose-400">{hub.financeLoadError}</p>
+                  </div>
+                ) : hasMixedCurrencies ? (
+                  <div className="mb-3.5 flex h-[64px] items-center justify-center rounded-xl border border-gray-200 bg-gray-50/60 px-4 dark:border-gray-800 dark:bg-white/[0.02]">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{t.reports.selectCurrency}</p>
+                  </div>
+                ) : showMiniTrendChart ? (
+                  <div className="mb-3.5 overflow-hidden rounded-xl border border-gray-100 bg-gray-50/50 p-1 dark:border-gray-800 dark:bg-white/[0.02]">
+                    <ComboChart bars={grossPoints} line={revenuePoints} height={88} ariaLabel={t.dashboard.bookingsTrend} />
+                  </div>
+                ) : null}
 
-                {/* Booking list */}
+                {/* Departures operational list */}
                 {loading ? (
                   <ul className="space-y-2.5">
                     {[0, 1, 2].map((i) => (
@@ -791,16 +790,14 @@ const HomeHub: React.FC = () => {
                     ))}
                   </ul>
                 ) : bookingsList.length === 0 ? (
-                  <div className="flex flex-1 items-center">
-                    <div className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-dashed border-gray-200 px-4 py-6 dark:border-gray-800">
-                      <CalenderIcon className="size-4 text-gray-300 dark:text-gray-600" />
-                      <span className="text-xs text-gray-400 dark:text-gray-500">
-                        {bookingsTab === "upcoming" ? hub.noDepartures : hub.noPastDepartures}
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-center gap-2.5 rounded-xl border border-dashed border-gray-200 px-4 py-6 dark:border-gray-800">
+                    <CalenderIcon className="size-4 text-gray-300 dark:text-gray-600" />
+                    <span className="text-xs text-gray-400 dark:text-gray-500">
+                      {bookingsTab === "upcoming" ? hub.noDepartures : hub.noPastDepartures}
+                    </span>
                   </div>
                 ) : (
-                  <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto pr-1">
+                  <ul className="-mx-1 space-y-1">
                     {bookingsList.map((d) => {
                       const pct = d.seats > 0 ? Math.min(100, Math.round((d.booked / d.seats) * 100)) : 0;
                       const tone = pct >= 70 ? "warm" : "brand";
@@ -853,15 +850,15 @@ const HomeHub: React.FC = () => {
               </Panel>
             </div>
 
-            {/* ════ COL 2 — Active reservations + mini cards + outstanding ════ */}
-            <div className="flex min-w-0 flex-col gap-5 lg:min-h-0">
+            {/* ════ COL 2 — Active reservations + KPIs + Outstanding payments ════ */}
+            <div className="flex min-w-0 flex-col gap-5">
               {/* Active reservations hero */}
-              <Panel className="flex shrink-0 items-center justify-between gap-4 p-5">
+              <Panel className="flex items-center justify-between gap-4 p-5">
                 <div className="min-w-0">
                   <SectionLabel>{hub.kpiReservations}</SectionLabel>
-                  <span className="mt-2 block text-[2.75rem] font-bold leading-none tabular-nums tracking-tight text-gray-900 dark:text-white">
+                  <span className="mt-2 block text-[2.5rem] font-bold leading-none tabular-nums tracking-tight text-gray-900 dark:text-white">
                     {loading ? (
-                      <span className="block h-12 w-16 animate-pulse rounded-lg bg-gray-200 dark:bg-white/[0.06]" />
+                      <span className="block h-11 w-16 animate-pulse rounded-lg bg-gray-200 dark:bg-white/[0.06]" />
                     ) : (
                       fmtNumber(activeCount, lang)
                     )}
@@ -889,7 +886,7 @@ const HomeHub: React.FC = () => {
 
               {/* Mini cards row — Revenue + Open balance */}
               {showFinance && (
-                <div className="grid shrink-0 grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-4">
                   <Panel className="p-4">
                     <SectionLabel>{hub.kpiRevenue}</SectionLabel>
                     <div className="mt-2.5 flex items-baseline gap-2">
@@ -913,9 +910,16 @@ const HomeHub: React.FC = () => {
 
               {/* Outstanding balances */}
               {showFinance && (
-                <Panel className="flex min-h-0 flex-1 flex-col p-5">
-                  <div className="mb-3.5 flex shrink-0 items-center justify-between gap-4">
-                    <SectionLabel>{hub.focusOutstanding}</SectionLabel>
+                <Panel className="flex flex-1 flex-col p-5">
+                  <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <SectionLabel>{hub.focusOutstanding}</SectionLabel>
+                      {!loading && !financeError && !hasMixedCurrencies && openBalance != null && openBalance > 0 && (
+                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                          {fmtCurrency(openBalance, lang, hubCurrency)}
+                        </span>
+                      )}
+                    </div>
                     <Link
                       to="/payments"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
@@ -926,7 +930,7 @@ const HomeHub: React.FC = () => {
                   </div>
 
                   {/* Column header */}
-                  <div className="mb-2 flex shrink-0 items-center px-2 text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+                  <div className="mb-2 flex items-center px-2 text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
                     <span className="flex-1">{t.reservations.customer}</span>
                     <span className="w-20 text-right">{common_amount(lang)}</span>
                   </div>
@@ -963,8 +967,8 @@ const HomeHub: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto pr-1">
-                      {watchPayments.slice(0, 4).map((p) => (
+                    <ul className="-mx-1 space-y-1">
+                      {watchPayments.slice(0, 5).map((p) => (
                         <li key={p.id}>
                           <Link
                             to={p.href}
@@ -1000,97 +1004,12 @@ const HomeHub: React.FC = () => {
                   )}
                 </Panel>
               )}
-
-              {/* Current pay cycle banner */}
-              {showFinance && (
-                <Panel className="flex shrink-0 items-center gap-3.5 p-4">
-                  <span
-                    className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-white shadow-sm ${
-                      financeError
-                        ? "bg-rose-500 shadow-rose-500/30"
-                        : (openBalance ?? 0) > 0 || hasMixedCurrencies
-                          ? "bg-amber-500 shadow-amber-500/30"
-                          : "bg-emerald-500 shadow-emerald-500/30"
-                    }`}
-                  >
-                    {financeError || (openBalance ?? 0) > 0 || hasMixedCurrencies ? (
-                      <AlertIcon className="size-5" />
-                    ) : (
-                      <CheckCircleIcon className="size-5" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-gray-900 dark:text-white">
-                      {loading
-                        ? "—"
-                        : financeError
-                          ? hub.financeLoadError
-                          : openBalance == null
-                            ? t.reports.selectCurrency
-                            : openBalance > 0
-                              ? fmtCurrency(openBalance, lang, hubCurrency)
-                              : hub.allSettled}
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">{hub.paymentsPanel}</p>
-                  </div>
-                </Panel>
-              )}
             </div>
-
-            {/* ════ COL 3 — Workspaces + Shortcuts ════ */}
-            <aside className="flex min-w-0 flex-col gap-5 lg:min-h-0">
-              {workspaces.length > 0 && (
-              <Panel className="shrink-0 p-5 pb-4">
-                <SectionLabel>{hub.workspacesTitle}</SectionLabel>
-                <nav className="mt-3.5 flex flex-col gap-1.5">
-                  {workspaces.map((s) => (
-                    <Link
-                      key={s.href}
-                      to={s.href}
-                      className="group flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 transition-all hover:border-gray-200 hover:bg-gray-50/80 hover:shadow-2xs dark:hover:border-gray-800 dark:hover:bg-white/[0.04]"
-                    >
-                      <span
-                        className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-gray-200/80 bg-white text-gray-500 shadow-2xs transition-colors group-hover:border-brand-300 group-hover:text-brand-600 dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-400 dark:group-hover:border-brand-500 dark:group-hover:text-brand-300"
-                      >
-                        <s.icon className="size-[18px]" />
-                      </span>
-                      <span className="flex-1 text-[0.88rem] font-semibold text-gray-700 transition-colors group-hover:text-gray-900 dark:text-gray-300 dark:group-hover:text-white">
-                        {s.label}
-                      </span>
-                      <ArrowRightIcon className="size-3.5 text-gray-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-500 dark:text-gray-600" />
-                    </Link>
-                  ))}
-                </nav>
-              </Panel>
-              )}
-
-              <Panel className="flex min-h-0 flex-1 flex-col p-5">
-                <SectionLabel>{hub.shortcutsTitle}</SectionLabel>
-                <nav className="mt-3.5 grid grid-cols-2 gap-2.5">
-                  {shortcuts.map((s) => (
-                    <Link
-                      key={s.href}
-                      to={s.href}
-                      className="group flex flex-col gap-2 rounded-xl border border-gray-200/80 bg-white p-3 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50/20 hover:shadow-xs dark:border-gray-800 dark:bg-gray-800/40 dark:hover:border-brand-500 dark:hover:bg-brand-500/10"
-                    >
-                      <div className="flex size-8 items-center justify-center rounded-lg bg-gray-50 text-gray-500 transition-colors group-hover:bg-brand-100/60 group-hover:text-brand-600 dark:bg-gray-800 dark:text-gray-400 dark:group-hover:bg-brand-500/20 dark:group-hover:text-brand-300">
-                        <s.icon className="size-4" />
-                      </div>
-                      <span className="text-xs font-semibold leading-tight text-gray-700 transition-colors group-hover:text-gray-900 dark:text-gray-300 dark:group-hover:text-white">
-                        {s.label}
-                      </span>
-                    </Link>
-                  ))}
-                </nav>
-              </Panel>
-            </aside>
           </div>
-
-
           )}
           {/* Footer */}
-          <footer className="mt-4 shrink-0 px-1">
-            <p className="text-[0.66rem] font-medium text-gray-400 dark:text-gray-500">
+          <footer className="mt-6 px-1">
+            <p className="text-[0.7rem] font-medium text-gray-400 dark:text-gray-500">
               © {new Date().getFullYear()} {(orgName || t.app.name)} — {hub.subtitle}
             </p>
           </footer>

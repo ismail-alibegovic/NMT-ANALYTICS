@@ -54,12 +54,46 @@ import { ReactComponent as ErrorHexaIcon } from "./info-hexa.svg?react";
 import { ReactComponent as AlertHexaIcon } from "./alert-hexa.svg?react";
 import { ReactComponent as MoreDotIcon } from "./moredot.svg?react";
 import { ReactComponent as HomeIcon } from "./home.svg?react";
+import { ReactComponent as SparklesIcon } from "./sparkles.svg?react";
+import { ReactComponent as PaperclipIcon } from "./paperclip.svg?react";
+import { ReactComponent as ExpandIcon } from "./expand.svg?react";
+import { ReactComponent as CollapseIcon } from "./collapse.svg?react";
+import { ReactComponent as ExternalWorkspaceIcon } from "./external-link.svg?react";
+import { ReactComponent as HistoryIcon } from "./history.svg?react";
+import { ReactComponent as GlobeIcon } from "./globe.svg?react";
+import { ReactComponent as PlaneTakeoffIcon } from "./plane-takeoff.svg?react";
+import { ReactComponent as PlaneIcon } from "./plane.svg?react";
+import { ReactComponent as BedIcon } from "./bed.svg?react";
+import { ReactComponent as TicketIcon } from "./ticket.svg?react";
+import { ReactComponent as ReceiptIcon } from "./receipt.svg?react";
+import { ReactComponent as WalletIcon } from "./wallet.svg?react";
+import { ReactComponent as ShieldCheckIcon } from "./shield-check.svg?react";
+import { ReactComponent as GraduationCapIcon } from "./graduation-cap.svg?react";
+import { ReactComponent as RouteIcon } from "./route.svg?react";
+import { ReactComponent as InboxIcon } from "./inbox.svg?react";
 
 export {
   ErrorHexaIcon,
   AlertHexaIcon,
   HomeIcon,
   MoreDotIcon,
+  SparklesIcon,
+  PaperclipIcon,
+  ExpandIcon,
+  CollapseIcon,
+  ExternalWorkspaceIcon,
+  HistoryIcon,
+  GlobeIcon,
+  PlaneTakeoffIcon,
+  PlaneIcon,
+  BedIcon,
+  TicketIcon,
+  ReceiptIcon,
+  WalletIcon,
+  ShieldCheckIcon,
+  GraduationCapIcon,
+  RouteIcon,
+  InboxIcon,
   DownloadIcon,
   FileIcon,
   GridIcon,

@@ -27,6 +27,14 @@ vi.mock('../api/export', () => ({
   downloadAllData: vi.fn(),
 }));
 
+vi.mock('../components/dashboard/ExecutiveSignalsCard', () => ({
+  default: () => null,
+}));
+
+vi.mock('../components/dashboard/RevenueCopilotCard', () => ({
+  default: () => null,
+}));
+
 vi.mock('../context/AppContext', () => ({
   useApp: () => ({
     userContext: { role: 'manager', org: { currency: 'BAM' } },
@@ -52,6 +60,7 @@ const mockTranslations = {
   dashboard: {
     title: 'Dashboard',
     description: 'Dashboard description',
+    viewReports: 'View Reports',
     exportData: 'Export',
     totalRevenue: 'Total Revenue',
     totalBookings: 'Total Bookings',
@@ -107,9 +116,11 @@ vi.mock('../components/common/DateRangeFilter', () => ({
   },
 }));
 
-vi.mock('../icons', () => {
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<typeof import('../icons')>('../icons');
   const Icon = (props: any) => <svg data-testid="icon" {...props} />;
   return {
+    ...actual,
     ArrowDownIcon: Icon,
     ArrowUpIcon: Icon,
     BoxIconLine: Icon,

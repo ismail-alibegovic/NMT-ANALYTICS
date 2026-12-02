@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
 import PageToolbar from "../../components/ui/PageToolbar";
+import ImportFromDocumentButton from "../../components/ai/ImportFromDocumentButton";
 import Button from "../../components/ui/button/Button";
 import { DataTable, Column } from "../../components/ui/DataTable";
 import EmptyState from "../../components/ui/EmptyState";
@@ -385,6 +386,7 @@ export default function Flights() {
           },
         ]}
         createButton={{ label: tr.add, onClick: openCreate }}
+        actions={<ImportFromDocumentButton documentTypeHint="flight_itinerary" size="md" />}
       />
 
       <div className="p-4">

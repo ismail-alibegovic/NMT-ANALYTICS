@@ -56,10 +56,13 @@ vi.mock('../context/QuickCreateContext', () => ({
 
 vi.mock('../components/common/PageMeta', () => ({ default: () => null }));
 vi.mock('../components/hub/QuickStart', () => ({ default: () => <div data-testid="quick-start" /> }));
+vi.mock('../components/dashboard/ActiveWorkflowsCard', () => ({ default: () => null }));
 
-vi.mock('../icons', () => {
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<typeof import('../icons')>('../icons');
   const Icon = (props: any) => <svg data-testid="icon" {...props} />;
   return {
+    ...actual,
     ArrowRightIcon: Icon,
     PlusIcon: Icon,
     CalenderIcon: Icon,
@@ -133,16 +136,19 @@ const hub = {
   sBranding: 'Branding',
 };
 
+const hubT = {
+  app: { name: 'Travline' },
+  hub,
+  dashboard: { bookingsTrend: 'Bookings trend' },
+  reports: { selectCurrency: 'Select currency' },
+  reservations: { customer: 'Customer' },
+  common: { amount: 'Amount', currency: 'Currency', loadingWorkspace: 'Loading...' },
+};
+
 vi.mock('../lib/i18n/context', () => ({
+  useTranslation: () => hubT,
   useT: () => ({
-    t: {
-      app: { name: 'Travline' },
-      hub,
-      dashboard: { bookingsTrend: 'Bookings trend' },
-      reports: { selectCurrency: 'Select currency' },
-      reservations: { customer: 'Customer' },
-      common: { amount: 'Amount', currency: 'Currency', loadingWorkspace: 'Loading...' },
-    },
+    t: hubT,
     lang: mockLang.value,
   }),
 }));

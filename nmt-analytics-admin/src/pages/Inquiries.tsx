@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import PageMeta from '../components/common/PageMeta';
 import PageToolbar from '../components/ui/PageToolbar';
+import ContextualSignalsBanner from '../components/ai/ContextualSignalsBanner';
 import Button from '../components/ui/button/Button';
 import Badge from '../components/ui/badge/Badge';
 import EmptyState from '../components/ui/EmptyState';
@@ -76,6 +77,7 @@ export default function Inquiries() {
     <>
       <PageMeta title={`${t.inquiries.title} | Travline`} description={t.inquiries.subtitle} />
       <PageToolbar title={t.inquiries.title} description={t.inquiries.subtitle} searchValue={search} onSearchChange={(value) => { setSearch(value); void load(value); }} searchPlaceholder={t.inquiries.search.placeholder} createButton={{ label: t.inquiries.createButton, onClick: () => setIsOpen(true) }} />
+      <ContextualSignalsBanner module="inquiries" />
       {loading ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3 2xl:grid-cols-6">{STAGE_KEYS.map((stage) => <div key={stage} className="h-72 animate-pulse rounded-xl bg-gray-100 dark:bg-white/[0.04]" />)}</div>
       ) : items.length === 0 ? (

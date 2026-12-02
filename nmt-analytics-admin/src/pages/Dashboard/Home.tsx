@@ -2,6 +2,10 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
 import OnboardingChecklist from "../../components/common/OnboardingChecklist";
+import ExecutiveSignalsCard from "../../components/dashboard/ExecutiveSignalsCard";
+import DashboardIntelligenceCard from "../../components/dashboard/DashboardIntelligenceCard";
+import ActiveWorkflowsCard from "../../components/dashboard/ActiveWorkflowsCard";
+import RevenueCopilotCard from "../../components/dashboard/RevenueCopilotCard";
 import { getRevenueSeries, getBookingsSeries, DataPoint } from "../../api/metrics";
 import { getAnalyticsOverview, AnalyticsOverview, getDashboardStats, DashboardStats } from "../../api/analytics";
 import { downloadAllData } from "../../api/export";
@@ -167,21 +171,35 @@ export default function Home() {
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">{t.dashboard.description}</p>
         </div>
 
-        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <DateRangeFilter onRangeChange={setCurrentRange} />
           {isManagerPlus && (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-11 px-4"
-              onClick={downloadAllData}
-            >
-              <DownloadIcon className="w-4 h-4 mr-2" />
-              {t.dashboard.exportData}
-            </Button>
+            <>
+              <Link
+                to="/reports"
+                className="inline-flex h-11 items-center rounded-lg border border-gray-200 bg-white px-3.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-800 dark:bg-white/[0.03] dark:text-gray-200 dark:hover:bg-white/[0.06]"
+              >
+                {t.dashboard.viewReports || t.nav?.reports || 'Reports'}
+              </Link>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-11 px-4"
+                onClick={downloadAllData}
+              >
+                <DownloadIcon className="w-4 h-4 mr-2" />
+                {t.dashboard.exportData}
+              </Button>
+            </>
           )}
         </div>
       </div>
+
+      {!upgradeRequired && <DashboardIntelligenceCard variant="dashboard" />}
+
+      {isManagerPlus && !upgradeRequired && <ExecutiveSignalsCard />}
+
+      {!upgradeRequired && <ActiveWorkflowsCard />}
 
       {isManagerPlus && availableCurrencies.length > 1 && (
         <div className="mb-6 flex flex-wrap items-center gap-2">
@@ -292,6 +310,10 @@ export default function Home() {
               onPointClick={(date) => navigate(`/reports?from=${date}&to=${date}`)}
             />
           </div>
+
+          {isManagerPlus && !hasMixedCurrencies && displayCurrency && (
+            <RevenueCopilotCard currency={displayCurrency} />
+          )}
 
           {!loading && !hasMixedCurrencies && dashboardStats?.top_packages && Array.isArray(dashboardStats.top_packages) && dashboardStats.top_packages.length > 0 && (
             <div className="mb-8">

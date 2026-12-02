@@ -7,6 +7,8 @@ import EmptyState from "../components/ui/EmptyState";
 import { DataTable, Column } from "../components/ui/DataTable";
 import CommunicationHistoryPanel from "../components/communications/CommunicationHistoryPanel";
 import ManualMessageComposer from "../components/communications/ManualMessageComposer";
+import ContextualSignalsBanner from "../components/ai/ContextualSignalsBanner";
+import ImportFromDocumentButton from "../components/ai/ImportFromDocumentButton";
 import { Modal } from "../components/ui/modal";
 import { useApp } from "../context/AppContext";
 import { hasAccess } from "../types/roles";
@@ -380,8 +382,11 @@ export default function ReservationDetail() {
             </Button>
             <Button size="sm" variant="outline" disabled={loading} onClick={handleDownloadVoucher}>{w.voucher}</Button>
             <Button size="sm" variant="outline" disabled={!canManagePayments || loading} onClick={handleDownloadInvoice}>{w.invoice}</Button>
+            <ImportFromDocumentButton documentTypeHint="passport" targetEntityType="reservation" targetEntityId={reservation.id} />
           </div>
         </div>
+
+        <ContextualSignalsBanner module="reservations" entityId={reservation.id} className="mb-0" />
 
         {/* Tabs */}
         <div className="flex overflow-x-auto border-b border-gray-200 dark:border-gray-800 gap-0">

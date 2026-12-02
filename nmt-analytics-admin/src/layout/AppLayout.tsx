@@ -1,44 +1,60 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { SidebarProvider, useSidebar, scopeFromPath } from "../context/SidebarContext";
 import { Outlet, useLocation } from "react-router";
 import AppHeader from "./AppHeader";
 import Backdrop from "./Backdrop";
 import AppSidebar from "./AppSidebar";
 import { QuickCreateProvider } from "../context/QuickCreateContext";
+import { GlobalAiProvider } from "../context/GlobalAiContext";
+import { useGlobalAi } from "../context/GlobalAiBridge";
+import AiAssistantPanel from "../components/ai/AiAssistantPanel";
 
 const LayoutContent: React.FC = () => {
-  const { isExpanded, isHovered, isMobileOpen, activeScope, setActiveScope } = useSidebar();
+  const { activeScope, setActiveScope, setAutoCompacted } = useSidebar();
+  const { isPanelOpen, canDock, isExpanded, viewportWidth } = useGlobalAi();
   const location = useLocation();
+  const prevCompactRef = useRef(false);
 
   // Keep sidebar scope in sync with the current route.
   useEffect(() => {
     setActiveScope(scopeFromPath(location.pathname));
-    // When entering a no-sidebar route, make sure the mobile drawer is closed
-    // (so it doesn't pop open on navigation).
   }, [location.pathname, setActiveScope]);
+
+  // Automatically compact the left sidebar when docking the AI panel on 1024-1535px viewports
+  // and restore the user's previous preference when closed.
+  const shouldCompactForAi =
+    activeScope !== null && isPanelOpen && canDock && !isExpanded && viewportWidth < 1536;
+
+  useEffect(() => {
+    if (shouldCompactForAi !== prevCompactRef.current) {
+      prevCompactRef.current = shouldCompactForAi;
+      setAutoCompacted(shouldCompactForAi);
+    }
+  }, [shouldCompactForAi, setAutoCompacted]);
 
   const showSidebar = activeScope !== null;
 
   return (
-    <div className="min-h-screen xl:flex">
+    <div
+      data-testid="app-shell"
+      className="flex min-h-screen w-full bg-gray-50 text-gray-900 overflow-x-clip dark:bg-gray-950 dark:text-gray-100"
+    >
       {showSidebar && (
-        <div>
+        <>
           <AppSidebar />
           <Backdrop />
-        </div>
+        </>
       )}
       <div
-        className={`flex-1 min-w-0 transition-all duration-300 ease-in-out ${
-          showSidebar
-            ? `${isExpanded || isHovered ? "lg:ml-[290px]" : "lg:ml-[90px]"} ${isMobileOpen ? "ml-0" : ""}`
-            : "lg:ml-0"
-        }`}
+        data-testid="app-workspace"
+        className="flex min-w-0 flex-1 flex-col @container/workspace transition-[width] duration-200"
       >
         <AppHeader />
-        <div className="p-4 mx-auto max-w-(--breakpoint-2xl) md:p-6 w-full min-w-0">
+        <main className="mx-auto w-full max-w-(--breakpoint-2xl) flex-1 min-w-0 p-4 md:p-6">
           <Outlet />
-        </div>
+        </main>
       </div>
+      <AiAssistantPanel />
     </div>
   );
 };
@@ -47,7 +63,9 @@ const AppLayout: React.FC = () => {
   return (
     <SidebarProvider>
       <QuickCreateProvider>
-        <LayoutContent />
+        <GlobalAiProvider>
+          <LayoutContent />
+        </GlobalAiProvider>
       </QuickCreateProvider>
     </SidebarProvider>
   );

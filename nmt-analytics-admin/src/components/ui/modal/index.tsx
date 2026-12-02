@@ -108,7 +108,7 @@ export const Modal: React.FC<ModalProps> = ({
     : `relative w-full ${hasExplicitWidth ? "" : "max-w-lg"} max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-2xl border border-gray-200 bg-white shadow-2xl outline-none focus:outline-none dark:border-gray-800 dark:bg-gray-900`;
 
   return (
-    <div className="fixed inset-0 z-[99999] flex items-center justify-center overflow-y-auto p-4 modal">
+    <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center overflow-y-auto p-4 modal">
       {!isFullscreen && (
         <div
           className="fixed inset-0 h-full w-full bg-gray-900/50 backdrop-blur-xs transition-opacity dark:bg-black/65"
