@@ -74,6 +74,13 @@ Secure document extraction, human-reviewed editing, and approval-gated import in
 - Admin UI & workflows: `/admin/documents` "Document Intelligence" tab (`DocumentIntelligenceSection.tsx`, `DocumentUploadZone.tsx`, `DocumentExtractionCard.tsx`, `DocumentReviewModal.tsx`, `ImportFromDocumentButton.tsx`), Global AI Panel & `/ai-assistant` upload/inline cards, contextual imports across `DepartureDetail.tsx`, `ReservationDetail.tsx`, `Hotels.tsx`, `Flights.tsx`, M12 `package_builder` workflow pre-fill, and complete EN/BS `documentIntelligence` localization.
 - Verification on Node v24.23.0: API `143/143` test files (`1,289/1,289` tests), Admin `92/92` test files (`657/657` tests) + 0 lint errors + clean Vite build, and `5/5` sequential live Preview Playwright E2E specs passing (`https://travline-jl2xbw6ov-ia-production-s-projects.vercel.app`).
 
+## Pre-RC UX Refinement & Consolidation (M8–M13 Consolidation) — DONE
+System-wide UI/UX polish, navigation consolidation, and capability-aware AI routing (`docs/FINAL_PRODUCT_UX_REFINEMENT.md`, commits `e189822..a9089c3`):
+- Flexbox docked AI shell (`AppLayout.tsx`, `AiAssistantPanel.tsx`) with semantic z-index layers, width resizer (`380–650px`), desktop auto-compact sidebar, mobile full-screen drawer, uniform SVG icons (`src/icons/`), container-aware AI cards, and read-only executed proposal summaries.
+- 7-group collapsible sidebar + pinned footer, active-language `LanguageToggleButton`, focused Home Workspace vs Analytics (`RevenueCopilotCard`), active-vs-completed workflow separation, honest `/integrations`, redesigned Help & Academy (`/academy` detail + AI handoff), and single-header `/admin/documents` with category filters.
+- Strict capability routing (`resolveProviderForCapability`) and `POST /api/platform/ai-models/:id/test` persisted diagnostics surfaced in `AiSettings.tsx`.
+- Verified on Node v24.23.0 (`a9089c3`): API `144/144` test files (`1,293/1,293` tests), Admin `93/93` test files (`664/664` tests, 0 lint errors), and `6/6` sequential live Preview Playwright E2E specs passing (`https://travline-pxph26qq3-ia-production-s-projects.vercel.app`).
+
 Dependencies: 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13. Milestones 2–4 are independent of the AI track and are executed first so that the AI answers about *verified* documentation and *consistent* financial definitions.
 
 ## Update log
@@ -82,3 +89,4 @@ Dependencies: 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13. Milestones 
 - 2026-12-01 — M10 Quality Gate (org-switch isolation, mobile trigger, single-line header button) and Milestone 11 Proactive Intelligence implemented and verified.
 - 2026-12-01 — M10/M11 Staging persistence closed (`docs/M10_M11_CLOSURE.md`), Node 24 LTS full baseline verified, and Milestone 12 Intelligent Business Workflows implemented & verified end-to-end (`docs/M12_WORKFLOWS.md`, `docs/COMMERCIAL_READINESS_CHECKLIST.md`).
 - 2026-12-02 — Milestone 13 Document Intelligence & Intelligent Data Import implemented, deployed (`7c0e14b` / Preview `https://travline-jl2xbw6ov-ia-production-s-projects.vercel.app`), Staging HCNSEC configured with healthy primary/fallback routing (`Qwen3.8-Flash-Next` / `sensenova-6.8-flash`), and verified across Node 24 API/Admin suites and `5/5` live Preview Playwright E2E specs.
+- 2026-12-02 — Final System-wide UX Refinement, Navigation Restructuring & Capability-Aware AI Routing completed (`e189822..a9089c3`), verified on Node v24.23.0 (`144/144` API, `93/93` Admin, `6/6` live Preview Playwright E2E specs on `https://travline-pxph26qq3-ia-production-s-projects.vercel.app`).

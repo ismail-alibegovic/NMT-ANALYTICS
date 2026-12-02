@@ -1,11 +1,12 @@
 # Travline — Final System-wide UX Refinement, Navigation Restructuring & Product Consolidation
 
-**Status:** In Progress (Baseline Audit Complete -> Executing Phased Implementation)  
+**Status:** Completed & Verified on Staging Preview  
 **Branch:** `feat/travline-intelligence`  
 **PR:** `#178` (targeting `release/commercial-rc-2026-11-24`)  
 **Baseline Commit:** `b5b758c78f5bbdcbdf6ed1a010a3b65b7f2351ba`  
-**Baseline Preview URL:** `https://travline-97ah3gimi-ia-production-s-projects.vercel.app`  
-**Baseline Verification:** Node v24.23.0 | API `1,289/1,289` tests | Admin `657/657` tests | Live Playwright `5/5` specs  
+**Refinement Commits:** `e189822`, `1431b16`, `ccf53f9`, `d0b8f8e`, `7970940`, `e7be4f1`, `f98f943`, `60d9251`, `f1fcbb4`, `a9089c3`  
+**Verified Preview URL:** `https://travline-pxph26qq3-ia-production-s-projects.vercel.app`  
+**Final Verification:** Node v24.23.0 | API `144/144` files (`1,293/1,293` tests) | Admin `93/93` files (`664/664` tests, 0 lint errors, clean Vite build) | Live Playwright `6/6` specs  
 **Staging Supabase:** `hlyqrwytlrimtrjncmez` (Production Supabase `hacutwknfgufrqlgdiia` untouched)
 
 ---
@@ -61,3 +62,26 @@ Authenticated screenshots (`staging-demo@travline-staging.example`, `1440×900`,
 - **Working & Preserved Operational Cores (UI/theme/chrome harmonized without breaking dense workflows):** Inquiries (`/inquiries`), Public Forms (`/settings/public-forms`), Clients (`/customers`, `/customers/:id`), Quotations (`/quotations`, `/quotations/:id`), Reservations (`/reservations`, `/reservations/:id`), Packages (`/packages`, `/packages/:id`), Itineraries (`/itineraries`, `/itineraries/:id`), Departures (`/departures`, `/departures/:id`), Calendar (`/operations/calendar`), Availability (`/operations/availability`), Suppliers (`/suppliers`), Contracts (`/operations/contracts`), Hotels (`/operations/hotels`, `/operations/hotels/:id`), Flights (`/operations/flights`), Excursions (`/operations/excursions`), Waivers (`/admin/waivers`), Payments (`/payments`), Receipts (`/operations/receipts`), Commission Rules (`/operations/commission-rules`), Sub-agents (`/operations/subagents`), Reports (`/reports`), Communication Center (`/communication`), Settings (`/settings`, `/settings/pdf-templates`), AI Settings (`/settings/ai`), Audit Logs (`/admin/audit-logs`), AI Workspace (`/ai-assistant`).
 - **Scope Hubs (`/sales`, `/operations`, `/finance`):** Route compatibility preserved (`App.tsx`); removed redundant shortcut dependency from `/home`.
 - **Customer Portal (`/portal/*`) & Public Forms/Waivers:** Explicitly out of admin-shell redesign scope; untouched for visual consistency and public security.
+
+---
+
+## 5. Implementation Summary, Visual Audit & Verification Record
+
+### Implemented Phases
+1. **Phase 1 (`e189822`):** Captured 9 baseline desktop screenshots and documented route-by-route defects.
+2. **Phase 2 (`1431b16`):** Standardized semantic CSS z-index tokens (`--z-sticky` through `--z-toast`), rebuilt `AppLayout` as a Flexbox docked workspace + right AI column (`380–650px` resizer with keyboard/pointer support, desktop auto-compact at `1024–1535px`, mobile full-screen overlay), and persisted sidebar/panel preferences.
+3. **Phase 3 (`ccf53f9`):** Replaced AI/header raw emojis with 17 uniform `1.75px`-stroke vector SVGs (`src/icons/`), made `ProposalCard`/`WorkflowCard`/`DocumentExtractionCard` container-query responsive (`@container/ai-card`), added auto-growing `AiComposer`, and converted executed proposals to read-only success summaries.
+4. **Phase 4 (`d0b8f8e`):** Restructured `AppSidebar` into 7 collapsible domain groups + pinned bottom footer (`Travline AI`, `Help & Academy`), fixed `LanguageToggleButton` to display the active locale (`EN`/`BS`), and added authorized `AI Providers & Models` card in `Settings.tsx`.
+5. **Phase 5 (`7970940`):** Focused `/` (`HomeHub.tsx`) as Daily Operational Workspace, renamed `/dashboard` (`Home.tsx`) to `Analytics`, extracted `RevenueCopilotCard` onto Analytics with dynamic currency formatting, hid sparse `< 4`-point charts, and separated active workflows from collapsible completed workflow history in `ActiveWorkflowsCard`.
+6. **Phase 6 (`e7be4f1`):** Redesigned `/integrations` cleanly (Booking Widget with Desktop/Mobile live preview + BS/EN selector + preview-origin warning, Communications links, genuine CIS/eTurista status & departure selector, honest Payments/Suppliers/API cards, removal of fake session AI cards), redesigned `/academy` into a Help & Academy Center with category filtering + Article Detail View + `"Ask Travline AI about this guide"`, and consolidated `/admin/documents` (single header + metadata-backed filter pills).
+7. **Phase 7 (`f98f943`):** Implemented `resolveProviderForCapability(orgId, capability)` (never inferring vision from model names, enforcing org external vision opt-in), wired M13 document vision routing with manual fallback, added `POST /api/platform/ai-models/:id/test` persisting verified capability diagnostics in `ai_models.verified_capabilities`, added `AiSettings.tsx` capability diagnostics + `Test Model` button, and added `aiCapabilityRouting.test.ts` (4/4).
+8. **Phase 8–9 (`60d9251`, `f1fcbb4`, `a9089c3`):** Fixed `m12-workflows.spec.ts` teardown (deleting departures before packages) and cleaned 5 orphaned `Korčula M12 E2E` pairs from Staging; added `uxRefinement.test.tsx` (6/6) and `e2e/ux-refinement.spec.ts`; enabled `vite-plugin-svgr` in `vitest.config.ts`; fixed HomeHub dark-mode card backgrounds (`bg-white dark:bg-gray-900`), Home AI context resolution (`general`), and Academy guide #7 `/admin/documents` route.
+
+### Before-vs-After Visual Audit (`1440×900` + `1920`/`1280`/`1024`/`768`/`390`)
+- Verified zero clipping/overlapping headers or workspace cards across docked AI, light/dark modes, and responsive breakpoints.
+- Verified single `EN`/`BS` active toggle display, single `Documents` header, honest Integrations surface, clean collapsible completed workflows, and crisp dark-mode contrast on Home Workspace (`home-dark-ai-open.png`).
+
+### Remaining Commercial RC Operational Checklist Items (Non-Code)
+- Configure at least one explicitly vision-capable + enabled model and enable org `allowExternalVisionProcessing` if automated image passport/invoice OCR is desired on Staging/Production (text PDF/CSV/XLSX/MRZ & manual review work without external vision).
+- Set `VITE_PUBLIC_WIDGET_ORIGIN` in Production environment variables before generating external agency Booking Widget embed snippets.
+- Configure per-agency CIS/eTurista endpoints & credentials in Organization Settings where government reporting is required.
