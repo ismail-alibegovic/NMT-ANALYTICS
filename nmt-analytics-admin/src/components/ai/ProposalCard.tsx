@@ -143,10 +143,53 @@ export default function ProposalCard({
   const badgeColor = proposal.status === 'executed' ? 'success' : proposal.status === 'rejected' ? 'error' : 'warning';
   const badgeText = proposal.status === 'executed' ? a.executedBadge : proposal.status === 'rejected' ? a.rejectedBadge : a.draftBadge;
 
+  const isExecuted = proposal.status === 'executed';
+  const createdRecordName = String(
+    payload?.name ||
+      payload?.title ||
+      payload?.fullName ||
+      payload?.contactName ||
+      payload?.packageName ||
+      proposal.execution_result?.entityId ||
+      '',
+  ).trim();
+
+  const summaryItems = useMemo(() => {
+    const items: Array<{ label: string; value: string }> = [];
+    for (const f of fields) {
+      if (f.key === 'items') {
+        const lineCount = Array.isArray(payload?.items) ? payload.items.length : 0;
+        if (lineCount > 0) {
+          items.push({ label: fieldLabels[f.key] || f.key, value: `${lineCount}` });
+        }
+        continue;
+      }
+      const v = payload?.[f.key];
+      if (v === null || v === undefined || String(v).trim() === '') continue;
+      let display = String(v);
+      if (f.key === 'packageId') {
+        const pkg = packages.find((p) => p.id === display);
+        if (pkg) display = `${pkg.name} (${pkg.destination})`;
+      } else if (f.options) {
+        const matched = f.options.find((o) => o.value === display);
+        if (matched?.labelKey) display = optionLabels[matched.labelKey] || display;
+      }
+      items.push({ label: fieldLabels[f.key] || f.key, value: display });
+    }
+    return items.slice(0, 6);
+  }, [fields, payload, packages, fieldLabels, optionLabels]);
+
+  const calendarDaysCount = useMemo(() => {
+    if (proposal.action_type !== 'create_package_draft') return null;
+    const elapsed = computeClientDurationDays(payload?.startDate, payload?.endDate);
+    if (elapsed === null) return null;
+    return { nights: elapsed, days: elapsed + 1 };
+  }, [proposal.action_type, payload?.startDate, payload?.endDate]);
+
   return (
     <div
       data-testid={`proposal-card-${proposal.id}`}
-      className="rounded-xl border border-gray-200 bg-white p-4 shadow-xs space-y-3.5 dark:border-gray-800 dark:bg-gray-900"
+      className="@container/ai-card rounded-xl border border-gray-200 bg-white p-4 shadow-xs space-y-3.5 dark:border-gray-800 dark:bg-gray-900"
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-2.5 dark:border-gray-800">
         <div className="flex flex-wrap items-center gap-2">
@@ -182,7 +225,38 @@ export default function ProposalCard({
         </div>
       </div>
 
-      {showRawJson ? (
+      {isExecuted ? (
+        <div
+          data-testid="proposal-executed-summary"
+          className="space-y-3 rounded-lg border border-success-200 bg-success-50/50 p-3 dark:border-success-500/30 dark:bg-success-500/10"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              {createdRecordName && (
+                <p className="text-sm font-semibold text-gray-900 dark:text-white">{createdRecordName}</p>
+              )}
+              <p className="text-xs text-gray-600 dark:text-gray-300">
+                {a.executedSummaryNote || 'Saved record summary.'}
+              </p>
+            </div>
+          </div>
+          {summaryItems.length > 0 && (
+            <dl className="grid grid-cols-1 gap-2 @[420px]/ai-card:grid-cols-2 @[680px]/ai-card:grid-cols-3 text-xs">
+              {summaryItems.map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-lg border border-gray-200/70 bg-white/90 px-2.5 py-1.5 dark:border-gray-800 dark:bg-gray-900/80"
+                >
+                  <dt className="text-[10px] font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                    {item.label}
+                  </dt>
+                  <dd className="truncate font-semibold text-gray-900 dark:text-gray-100">{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      ) : showRawJson ? (
         <div className="space-y-2">
           <textarea
             rows={7}
@@ -208,7 +282,7 @@ export default function ProposalCard({
           {rawJsonError && <p className="text-xs text-error-600 dark:text-error-400">{rawJsonError}</p>}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 @[480px]/ai-card:grid-cols-2 @[740px]/ai-card:grid-cols-3">
           {fields.map((f) => {
             const label = fieldLabels[f.key] || f.key;
             const err = isDraft ? validation.fieldErrors[f.key] : undefined;
@@ -218,7 +292,7 @@ export default function ProposalCard({
             if (f.type === 'quotation_items') {
               const items = Array.isArray(val) ? val : [];
               return (
-                <div key={f.key} className="sm:col-span-2 lg:col-span-3 space-y-2">
+                <div key={f.key} className="col-span-full space-y-2">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-medium text-gray-700 dark:text-gray-300">
                       {label} <span className="text-error-500">*</span>
@@ -295,7 +369,7 @@ export default function ProposalCard({
             }
 
             return (
-              <div key={f.key} className={f.fullWidth ? 'sm:col-span-2 lg:col-span-3' : ''}>
+              <div key={f.key} className={f.fullWidth ? 'col-span-full' : ''}>
                 <label
                   htmlFor={`prop-${proposal.id}-${f.key}`}
                   className="mb-1 flex items-center justify-between text-xs font-medium text-gray-700 dark:text-gray-300"
@@ -380,6 +454,12 @@ export default function ProposalCard({
                   />
                 )}
 
+                {f.key === 'durationDays' && calendarDaysCount && (
+                  <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                    {calendarDaysCount.nights} {a.nightsLabel || 'nights'} · {calendarDaysCount.days}{' '}
+                    {a.calendarDaysLabel || 'calendar days'}
+                  </p>
+                )}
                 {err && <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">{err}</p>}
               </div>
             );

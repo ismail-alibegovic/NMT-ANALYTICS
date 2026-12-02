@@ -7,7 +7,7 @@ import AiComposer from '../components/ai/AiComposer';
 import AiSuggestedActions from '../components/ai/AiSuggestedActions';
 import { useGlobalAi } from '../context/GlobalAiContext';
 import { useT } from '../lib/i18n/context';
-import { ShootingStarIcon, TrashBinIcon } from '../icons';
+import { HistoryIcon, ShootingStarIcon, TrashBinIcon } from '../icons';
 
 export default function AiAssistant() {
   const { t } = useT();
@@ -33,6 +33,7 @@ export default function AiAssistant() {
     selectProvider,
     setSelectedModelId,
     aiEntitled,
+    uploadingDocument,
     uploadDocumentInChat,
   } = useGlobalAi();
 
@@ -139,9 +140,10 @@ export default function AiAssistant() {
                 type="button"
                 onClick={() => setSidebarOpen((v) => !v)}
                 aria-label={a.historyLabel || 'Conversations'}
-                className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                title={a.historyLabel || 'Conversations'}
+                className="flex size-8 items-center justify-center rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
               >
-                ☰
+                <HistoryIcon className="size-4" />
               </button>
               <h1 className="text-base font-semibold text-gray-900 dark:text-white">{a.pageTitle}</h1>
               <AiContextIndicator pageContext={pageContext} />
@@ -220,6 +222,7 @@ export default function AiAssistant() {
             )}
             <AiComposer
               loading={loading}
+              uploading={Boolean(uploadingDocument)}
               onSend={(text) => sendMessage(text)}
               onUploadFile={(file) => uploadDocumentInChat(file)}
               onStop={abortStream}

@@ -26,6 +26,15 @@ const STATUS_BADGE: Record<string, string> = {
   cancelled: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
 };
 
+const STEP_BORDER: Record<string, string> = {
+  completed: 'border-l-4 border-l-success-500 border-gray-200 dark:border-gray-800',
+  running: 'border-l-4 border-l-indigo-500 border-indigo-200 dark:border-indigo-500/40',
+  awaiting_approval: 'border-l-4 border-l-amber-500 border-amber-200 dark:border-amber-500/40',
+  blocked: 'border-l-4 border-l-error-500 border-error-200 dark:border-error-500/40',
+  failed: 'border-l-4 border-l-error-500 border-error-200 dark:border-error-500/40',
+  pending: 'border-l-4 border-l-gray-300 border-gray-200 dark:border-l-gray-700 dark:border-gray-800',
+};
+
 function getEntityRoute(entityType?: string | null, entityId?: string | null): string | null {
   if (!entityType || !entityId) return null;
   if (entityType === 'departure') return `/departures/${entityId}`;
@@ -241,7 +250,7 @@ export default function WorkflowCard({
   return (
     <div
       data-testid={`workflow-card-${workflow.template_key}`}
-      className="rounded-xl border border-brand-200/80 bg-white p-4 shadow-xs dark:border-brand-500/30 dark:bg-gray-900"
+      className="@container/ai-card rounded-xl border border-brand-200/80 bg-white p-4 shadow-xs dark:border-brand-500/30 dark:bg-gray-900"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -318,13 +327,13 @@ export default function WorkflowCard({
       {/* Editable Inputs Form */}
       {editing && editableFields.length > 0 && (
         <div className="mt-3 space-y-2.5 rounded-lg border border-gray-200 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-gray-950/60">
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 @[500px]/ai-card:grid-cols-2">
             {editableFields.map((f) => {
               const label = isEn ? f.labelEn : f.labelBs;
               const val = draftInputs[f.key] ?? '';
               const fieldId = `wf-${workflow.id}-${f.key}`;
               return (
-                <div key={f.key} className={f.type === 'textarea' ? 'sm:col-span-2' : ''}>
+                <div key={f.key} className={f.type === 'textarea' ? 'col-span-full' : ''}>
                   <label htmlFor={fieldId} className="mb-1 block text-[11px] font-medium text-gray-700 dark:text-gray-300">
                     {label}
                     {f.required ? ' *' : ''}
@@ -392,7 +401,10 @@ export default function WorkflowCard({
         {(workflow.steps || []).map((step) => {
           const isOpen = expandedStepKey === step.step_key;
           return (
-            <div key={step.id} className="rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-800">
+            <div
+              key={step.id}
+              className={`rounded-lg border px-3 py-2 ${STEP_BORDER[step.status] || STEP_BORDER.pending}`}
+            >
               <button
                 type="button"
                 onClick={() => setExpandedStepKey(isOpen ? null : step.step_key)}

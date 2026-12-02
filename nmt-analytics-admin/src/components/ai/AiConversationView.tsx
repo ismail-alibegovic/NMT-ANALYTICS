@@ -8,6 +8,7 @@ import WorkflowCard from './WorkflowCard';
 import DocumentExtractionCard from './DocumentExtractionCard';
 import { useGlobalAi } from '../../context/GlobalAiContext';
 import { useT } from '../../lib/i18n/context';
+import { SparklesIcon } from '../../icons';
 
 interface AiConversationViewProps {
   compact?: boolean;
@@ -69,14 +70,15 @@ export default function AiConversationView({ compact = false, className = '' }: 
   return (
     <div data-testid="ai-conversation-thread" className={`flex-1 overflow-y-auto space-y-4 ${className}`}>
       {messages.length === 0 ? (
-        <div className={`${compact ? 'py-6 px-1' : 'py-12 px-4'} max-w-2xl mx-auto text-center space-y-4`}>
-          <div>
+        <div className={`${compact ? 'py-6 px-1' : 'py-10 px-4'} max-w-xl mx-auto text-center space-y-5`}>
+          <div className="mx-auto flex size-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
+            <SparklesIcon className="size-5" />
+          </div>
+          <div className="space-y-1.5">
             <h2 className="text-base font-semibold text-gray-900 dark:text-white">{a.emptyTitle}</h2>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{a.emptyDescription}</p>
+            <p className="text-xs leading-relaxed text-gray-500 dark:text-gray-400">{a.emptyDescription}</p>
           </div>
-          <div className="flex justify-center">
-            <AiSuggestedActions pageContext={pageContext} disabled={loading} compact={compact} onSelect={(prompt) => void sendMessage(prompt)} />
-          </div>
+          <AiSuggestedActions pageContext={pageContext} disabled={loading} compact={compact} grid onSelect={(prompt) => void sendMessage(prompt)} />
         </div>
       ) : (
         messages.map((m) => {

@@ -7,7 +7,16 @@ import AiComposer from './AiComposer';
 import DocumentReviewModal from './DocumentReviewModal';
 import { useGlobalAi } from '../../context/GlobalAiContext';
 import { useT } from '../../lib/i18n/context';
-import { CloseIcon, ShootingStarIcon, TrashBinIcon } from '../../icons';
+import {
+  CloseIcon,
+  CollapseIcon,
+  ExpandIcon,
+  ExternalWorkspaceIcon,
+  HistoryIcon,
+  PlusIcon,
+  SparklesIcon,
+  TrashBinIcon,
+} from '../../icons';
 
 export default function AiAssistantPanel() {
   const { t } = useT();
@@ -25,6 +34,7 @@ export default function AiAssistantPanel() {
     pageContext,
     messages,
     loading,
+    uploadingDocument,
     sendMessage,
     abortStream,
     startNewChat,
@@ -137,13 +147,13 @@ export default function AiAssistantPanel() {
           <span className="h-12 w-1 rounded-full bg-transparent transition-colors group-hover:bg-brand-400/70 group-focus-visible:bg-brand-500" />
         </div>
       )}
-      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-800">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3.5 py-2.5 dark:border-gray-800">
+        <div className="flex min-w-0 items-center gap-2.5">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400">
-            <ShootingStarIcon className="size-4" />
+            <SparklesIcon className="size-4" />
           </span>
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-semibold text-gray-900 dark:text-white">Travline AI</h2>
+            <h2 className="truncate text-sm font-semibold leading-tight text-gray-900 dark:text-white">Travline AI</h2>
             <AiContextIndicator pageContext={pageContext} compact />
           </div>
         </div>
@@ -152,9 +162,16 @@ export default function AiAssistantPanel() {
           <button
             type="button"
             onClick={() => setHistoryOpen((v) => !v)}
-            className="rounded-lg px-2 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+            title={a.historyLabel || 'Conversations'}
+            aria-label={a.historyLabel || 'Conversations'}
+            aria-expanded={historyOpen}
+            className={`flex size-8 items-center justify-center rounded-lg transition-colors ${
+              historyOpen
+                ? 'bg-gray-100 text-gray-900 dark:bg-gray-800 dark:text-white'
+                : 'text-gray-500 hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200'
+            }`}
           >
-            {a.historyLabel || 'Conversations'}
+            <HistoryIcon className="size-4" />
           </button>
           <button
             type="button"
@@ -162,31 +179,37 @@ export default function AiAssistantPanel() {
               startNewChat();
               setHistoryOpen(false);
             }}
-            className="rounded-lg px-2 py-1.5 text-xs font-medium text-brand-600 hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
+            title={a.newChat}
+            aria-label={a.newChat}
+            className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-50 dark:text-brand-400 dark:hover:bg-brand-500/10"
           >
-            {a.newChat}
+            <PlusIcon className="size-3.5" />
+            <span className="hidden sm:inline">{a.newChat}</span>
           </button>
           <button
             type="button"
             onClick={toggleExpanded}
+            title={isExpanded ? a.collapseLabel : a.expandLabel}
             aria-label={isExpanded ? a.collapseLabel : a.expandLabel}
-            className="hidden sm:inline-flex rounded-lg px-2 py-1.5 text-xs font-medium text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+            className="hidden sm:flex size-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
           >
-            {isExpanded ? '↙' : '↗'}
+            {isExpanded ? <CollapseIcon className="size-4" /> : <ExpandIcon className="size-4" />}
           </button>
           <Link
             to="/ai-assistant"
             onClick={closePanel}
             title={a.openWorkspace}
-            className="rounded-lg px-2 py-1.5 text-xs font-medium text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+            aria-label={a.openWorkspace}
+            className="flex size-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
           >
-            ⊞
+            <ExternalWorkspaceIcon className="size-4" />
           </Link>
           <button
             type="button"
             onClick={closePanel}
+            title={a.closePanel || 'Close'}
             aria-label={a.closePanel || 'Close'}
-            className="flex size-8 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+            className="flex size-8 items-center justify-center rounded-lg text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
           >
             <CloseIcon className="size-4" />
           </button>
@@ -249,6 +272,7 @@ export default function AiAssistantPanel() {
         )}
         <AiComposer
           loading={loading}
+          uploading={Boolean(uploadingDocument)}
           onSend={(text) => sendMessage(text)}
           onUploadFile={(file) => uploadDocumentInChat(file)}
           onStop={abortStream}

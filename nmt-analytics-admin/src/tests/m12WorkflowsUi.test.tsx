@@ -60,11 +60,18 @@ vi.mock('../api/aiProviders', () => ({
   listPlatformAiModels: vi.fn().mockResolvedValue([]),
 }));
 
-vi.mock('../icons', () => ({
-  ShootingStarIcon: () => <svg data-testid="icon-star" />,
-  TrashBinIcon: () => <svg data-testid="icon-trash" />,
-  CloseIcon: () => <svg data-testid="icon-close" />,
-}));
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('../icons');
+  const stubbed = Object.fromEntries(
+    Object.keys(actual).map((k) => [k, () => <svg data-testid={`icon-${k}`} />]),
+  );
+  return {
+    ...stubbed,
+    ShootingStarIcon: () => <svg data-testid="icon-star" />,
+    TrashBinIcon: () => <svg data-testid="icon-trash" />,
+    CloseIcon: () => <svg data-testid="icon-close" />,
+  };
+});
 
 vi.mock('../api/client', () => ({
   get: vi.fn().mockResolvedValue({ data: [] }),

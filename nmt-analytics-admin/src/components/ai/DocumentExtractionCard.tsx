@@ -62,7 +62,7 @@ export default function DocumentExtractionCard({
   return (
     <div
       data-testid="document-extraction-card"
-      className="rounded-xl border border-gray-200 bg-white p-3.5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-2.5"
+      className="@container/ai-card rounded-xl border border-gray-200 bg-white p-3.5 shadow-xs dark:border-gray-800 dark:bg-gray-900 space-y-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
@@ -82,7 +82,7 @@ export default function DocumentExtractionCard({
       </div>
 
       {summaryPairs.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+        <div className="grid grid-cols-1 @[340px]/ai-card:grid-cols-2 @[560px]/ai-card:grid-cols-3 gap-2 text-xs">
           {summaryPairs.map(([label, val]) => (
             <div key={label} className="rounded-lg bg-gray-50 px-2.5 py-1.5 dark:bg-gray-800/70">
               <div className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</div>

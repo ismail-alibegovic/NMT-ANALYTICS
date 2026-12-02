@@ -91,6 +91,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [uploadingDocument, setUploadingDocument] = useState(false);
   const [conversations, setConversations] = useState<AiConversationSummary[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [loadingConversations, setLoadingConversations] = useState(false);
@@ -778,6 +779,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         { id: `doc-u-${Date.now()}`, role: 'user', text: file.name },
       ]);
       setLoading(true);
+      setUploadingDocument(true);
       try {
         const res = await uploadAiDocument({
           file,
@@ -802,6 +804,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
         setMessages((prev) => [...prev, { id: `doc-err-${Date.now()}`, role: 'error', text: msg }]);
         return null;
       } finally {
+        setUploadingDocument(false);
         setLoading(false);
       }
     },
@@ -859,6 +862,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     messages,
     loading,
     isStreaming,
+    uploadingDocument,
     sendMessage,
     abortStream,
     startNewChat,

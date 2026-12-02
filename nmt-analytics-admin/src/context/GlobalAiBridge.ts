@@ -55,6 +55,7 @@ export interface GlobalAiContextValue {
   messages: AiChatMessage[];
   loading: boolean;
   isStreaming: boolean;
+  uploadingDocument?: boolean;
   sendMessage: (text: string, opts?: { openPanel?: boolean }) => Promise<void>;
   abortStream: () => void;
   startNewChat: () => void;
