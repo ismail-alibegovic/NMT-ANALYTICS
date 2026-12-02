@@ -49,11 +49,15 @@ vi.mock('../api/aiProviders', () => ({
   listPlatformAiModels: (...args: any[]) => mockListModels(...args),
 }));
 
-vi.mock('../icons', () => ({
-  ShootingStarIcon: () => <svg data-testid="icon-star" />,
-  TrashBinIcon: () => <svg data-testid="icon-trash" />,
-  CloseIcon: () => <svg data-testid="icon-close" />,
-}));
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<typeof import('../icons')>('../icons');
+  return {
+    ...actual,
+    ShootingStarIcon: () => <svg data-testid="icon-star" />,
+    TrashBinIcon: () => <svg data-testid="icon-trash" />,
+    CloseIcon: () => <svg data-testid="icon-close" />,
+  };
+});
 
 vi.mock('../api/client', () => ({
   get: (...args: any[]) => mockGet(...args),

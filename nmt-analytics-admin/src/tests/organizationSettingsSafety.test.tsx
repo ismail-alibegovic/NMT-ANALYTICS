@@ -8,7 +8,7 @@ const h=vi.hoisted(()=>({ role:'director',failRead:false,get:vi.fn(),patch:vi.fn
 vi.mock('../lib/apiClient',()=>({default:{get:(...args:unknown[])=>h.get(...args),patch:(...args:unknown[])=>h.patch(...args)}}));
 vi.mock('../context/AppContext',()=>({useApp:()=>({userContext:{role:h.role},refreshUserContext:h.refresh})}));
 vi.mock('../api/messageTemplates',()=>({getMessageTemplates:async()=>[],createMessageTemplate:vi.fn(),updateMessageTemplate:vi.fn(),archiveMessageTemplate:vi.fn()}));
-vi.mock('../icons',()=>({DocsIcon:()=>null}));
+vi.mock('../icons',async()=>{const actual=await vi.importActual<typeof import('../icons')>('../icons');return{...actual,DocsIcon:()=>null};});
 vi.mock('../components/common/PageMeta',()=>({default:()=>null}));
 import Settings from '../pages/admin/Settings';
 const org={name:'Synthetic Agency',slug:'synthetic-agency',currency:'BAM',timezone:'Europe/Sarajevo',email:'',phone:'',address:'',tax_id:'',bank_account:'',invoice_footer:'',email_sender_name:'',email_sender_address:'',sms_sender_name:'',sms_sender_number:''};
