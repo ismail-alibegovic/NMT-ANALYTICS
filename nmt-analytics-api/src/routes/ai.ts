@@ -1228,9 +1228,10 @@ router.post(
 
             let completion;
             if (activeProvider && typeof executeOrgAiCompletionStream === 'function') {
+                const streamAttemptStart = Date.now();
                 const streamBoundedProvider = {
                     ...activeProvider,
-                    timeoutMs: Math.min(activeProvider.timeoutMs || 20000, 18000),
+                    timeoutMs: Math.min(Math.max(activeProvider.timeoutMs || 30000, 35000), 38000),
                 };
                 try {
                     completion = await executeOrgAiCompletionStream(
@@ -1249,10 +1250,14 @@ router.post(
                     );
                 } catch (streamErr: any) {
                     if (abortController.signal.aborted) return res.end();
-                    // Fall back to standard completion with bounded timeout well inside 60s serverless ceiling
+                    const remainingBudget = Math.max(0, 50000 - (Date.now() - streamAttemptStart));
+                    if (remainingBudget < 8000) {
+                        throw streamErr;
+                    }
+                    // Fall back to standard completion strictly within remaining 50s budget
                     const fallbackBoundedProvider = {
                         ...activeProvider,
-                        timeoutMs: Math.min(activeProvider.timeoutMs || 20000, 20000),
+                        timeoutMs: Math.min(activeProvider.timeoutMs || 25000, remainingBudget),
                     };
                     completion = await executeOrgAiCompletion(
                         turn.orgId,
