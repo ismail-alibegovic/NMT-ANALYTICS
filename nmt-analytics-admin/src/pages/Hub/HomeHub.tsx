@@ -127,7 +127,7 @@ const relativeDayLabel = (iso: string, lang: Lang) => {
 /* ───────────────────────── Neumorphic primitives ───────────────────────── */
 
 const neuCard =
-  "relative rounded-2xl border border-gray-200/80 bg-white/95 shadow-sm transition-all dark:border-gray-800/80 dark:bg-white/[0.03]";
+  "relative rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-gray-900";
 
 const neuInset =
   "rounded-xl bg-gray-50/80 dark:bg-white/[0.04]";

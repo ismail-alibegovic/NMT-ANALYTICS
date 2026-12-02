@@ -71,11 +71,14 @@ test.describe('UX Refinement & Commercial Consolidation Verification', () => {
     );
     expect(overflowDesktopHome).toBe(true);
 
-    // Toggle theme to dark cleanly
-    await page.locator('header button[aria-label*="mode"], header button[title*="mode"], header button').filter({ has: page.locator('svg') }).first();
-    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    // Toggle theme to dark via real ThemeToggleButton cleanly
+    const themeToggle = page.getByRole('button', { name: 'Toggle theme' });
+    await themeToggle.click();
+    await expect(page.locator('html')).toHaveClass(/dark/);
+    await page.waitForTimeout(250);
     await page.screenshot({ path: `${SCREENSHOT_DIR}/home-dark-ai-open.png`, fullPage: false });
-    await page.evaluate(() => document.documentElement.classList.remove('dark'));
+    await themeToggle.click();
+    await expect(page.locator('html')).not.toHaveClass(/dark/);
 
     // 3. Analytics (/dashboard) with docked AI panel open
     await page.goto('/dashboard', { waitUntil: 'networkidle' });
@@ -103,8 +106,8 @@ test.describe('UX Refinement & Commercial Consolidation Verification', () => {
     await expect(page.getByRole('heading', { name: /Travline Academy/i })).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: `${SCREENSHOT_DIR}/academy.png`, fullPage: false });
 
-    // 7. Documents (/documents) — single heading, category filters
-    await page.goto('/documents', { waitUntil: 'networkidle' });
+    // 7. Documents (/admin/documents) — single heading, category filters
+    await page.goto('/admin/documents', { waitUntil: 'networkidle' });
     await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible({ timeout: 20_000 });
     await page.screenshot({ path: `${SCREENSHOT_DIR}/documents.png`, fullPage: false });
 

@@ -3587,7 +3587,7 @@ applyProposal: 'Primijeni prijedlog',
           'Pregledajte svako izvučeno polje i ručno potvrdite uvoz prije upisa podataka u sistem.',
         ],
         tip: 'Izvučeni podaci iz dokumenata nikada ne mijenjaju zapise agencije bez eksplicitne potvrde zaposlenika.',
-        route: '/documents',
+        route: '/admin/documents',
         routeLabel: 'Dokumenti',
       },
       {

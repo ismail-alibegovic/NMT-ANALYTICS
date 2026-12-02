@@ -3587,7 +3587,7 @@ applyProposal: 'Apply Proposal',
           'Review every extracted field and approve the import before creating or updating Travline records.',
         ],
         tip: 'Extracted document data never overwrites existing agency records without explicit staff confirmation.',
-        route: '/documents',
+        route: '/admin/documents',
         routeLabel: 'Documents',
       },
       {

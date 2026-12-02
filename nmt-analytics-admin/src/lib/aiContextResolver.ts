@@ -41,7 +41,9 @@ export function resolveAiContextFromLocation(
   let entityType: string | undefined;
   let entityId: string | undefined;
 
-  if (cleanPath === '/home' || cleanPath === '/dashboard' || cleanPath === '/sales' || cleanPath === '/operations' || cleanPath === '/finance') {
+  if (cleanPath === '/' || cleanPath === '/home') {
+    mod = 'general';
+  } else if (cleanPath === '/dashboard' || cleanPath === '/sales' || cleanPath === '/operations' || cleanPath === '/finance') {
     mod = 'dashboard';
   } else if (cleanPath.startsWith('/ai-assistant')) {
     mod = 'ai_workspace';
