@@ -1228,6 +1228,10 @@ router.post(
 
             let completion;
             if (activeProvider && typeof executeOrgAiCompletionStream === 'function') {
+                const streamBoundedProvider = {
+                    ...activeProvider,
+                    timeoutMs: Math.min(activeProvider.timeoutMs || 20000, 18000),
+                };
                 try {
                     completion = await executeOrgAiCompletionStream(
                         turn.orgId,
@@ -1238,14 +1242,18 @@ router.post(
                             temperature: 0.2,
                             maxTokens: Math.min(4096, Math.max(1536, activeProvider.maxOutputTokens || 2048)),
                         },
-                        activeProvider,
+                        streamBoundedProvider,
                         (delta) => writeEvent('delta', { text: delta }),
                         fetch,
                         abortController.signal,
                     );
                 } catch (streamErr: any) {
                     if (abortController.signal.aborted) return res.end();
-                    // Fall back to standard completion if streaming is rejected by upstream channel
+                    // Fall back to standard completion with bounded timeout well inside 60s serverless ceiling
+                    const fallbackBoundedProvider = {
+                        ...activeProvider,
+                        timeoutMs: Math.min(activeProvider.timeoutMs || 20000, 20000),
+                    };
                     completion = await executeOrgAiCompletion(
                         turn.orgId,
                         turn.userId,
@@ -1256,7 +1264,7 @@ router.post(
                             maxTokens: Math.min(4096, Math.max(1536, activeProvider.maxOutputTokens || 2048)),
                         },
                         fetch,
-                        turn.overrideProvider,
+                        fallbackBoundedProvider,
                         'chat',
                     );
                     if (completion.text) writeEvent('delta', { text: completion.text });
