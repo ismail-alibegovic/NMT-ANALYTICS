@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   updateBranding: vi.fn(),
   submitETurista: vi.fn(),
   getETuristaHistory: vi.fn(),
+  getETuristaStatus: vi.fn(),
+  getDepartures: vi.fn(),
   analyzeRevenueDrop: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -50,6 +52,11 @@ vi.mock('../api/branding', () => ({
 vi.mock('../api/eturista', () => ({
   submitETurista: (...args: unknown[]) => h.submitETurista(...args),
   getETuristaHistory: (...args: unknown[]) => h.getETuristaHistory(...args),
+  getETuristaStatus: (...args: unknown[]) => h.getETuristaStatus(...args),
+}));
+
+vi.mock('../api/departures', () => ({
+  getDepartures: (...args: unknown[]) => h.getDepartures(...args),
 }));
 
 vi.mock('../api/ai', () => ({
@@ -121,6 +128,10 @@ beforeEach(() => {
   h.updateBranding.mockReset();
   h.submitETurista.mockReset();
   h.getETuristaHistory.mockReset();
+  h.getETuristaStatus.mockReset();
+  h.getETuristaStatus.mockResolvedValue({ configured: false, endpoint: null });
+  h.getDepartures.mockReset();
+  h.getDepartures.mockResolvedValue({ data: [], total: 0, page: 1, limit: 50, totalPages: 0 });
   h.analyzeRevenueDrop.mockReset();
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
@@ -226,7 +237,7 @@ describe('Admin Configuration BS/EN localization & fail-closed recovery', () => 
     expect(screen.getByText(bs.profile.roles.director)).toBeInTheDocument();
   });
 
-  it.each(['bs', 'en'] as const)('Integrations renders all 4 cards inside grid and localizes Copilot & eTurista in %s', async (lang) => {
+  it.each(['bs', 'en'] as const)('Integrations renders honest channel categories and localizes eTurista without fake AI cards in %s', async (lang) => {
     const t = lang === 'bs' ? bs : en;
     localStorage.setItem('travline_lang', lang);
     h.getETuristaHistory.mockResolvedValueOnce([
@@ -236,8 +247,10 @@ describe('Admin Configuration BS/EN localization & fail-closed recovery', () => 
     render(<MemoryRouter><I18nProvider><Integrations /></I18nProvider></MemoryRouter>);
 
     expect(screen.getByRole('heading', { name: t.integrations.pageTitle })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: t.integrations.cards.aiAssistantTitle })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: t.integrations.cards.eTuristaTitle })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: t.integrations.widget.title })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: t.integrations.eTurista.title })).toBeInTheDocument();
+    expect(screen.queryByText(t.integrations.cards.documentsRagTitle)).not.toBeInTheDocument();
+    expect(screen.queryByText(t.integrations.cards.crewTitle)).not.toBeInTheDocument();
     expect(await screen.findByText(t.integrations.eTurista.statusSuccess)).toBeInTheDocument();
   });
 

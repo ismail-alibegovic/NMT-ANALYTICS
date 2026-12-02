@@ -1,10 +1,9 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Link } from 'react-router';
 import PageMeta from '../../components/common/PageMeta';
 import DocumentIntelligenceSection from '../../components/ai/DocumentIntelligenceSection';
 import { useOptionalGlobalAi } from '../../context/GlobalAiBridge';
 import { DataTable, Column, Pagination } from '../../components/ui/DataTable';
-import PageBreadCrumb from '../../components/common/PageBreadCrumb';
 import PageToolbar from '../../components/ui/PageToolbar';
 import { FileIcon, DownloadIcon, TrashBinIcon, DocsIcon, PageIcon } from '../../icons';
 import EmptyState from '../../components/ui/EmptyState';
@@ -22,6 +21,27 @@ import {
 } from '../../api/documents';
 import { formatDate } from '../../utils/business';
 import { useT } from '../../lib/i18n';
+
+type DocumentCategoryFilter = 'all' | 'passenger' | 'supplier' | 'financial' | 'operational';
+
+function matchesDocumentCategory(doc: Document, filter: DocumentCategoryFilter): boolean {
+    if (filter === 'all') return true;
+    const entity = (doc.entity_type || '').toLowerCase();
+    const haystack = `${entity} ${doc.name || ''} ${doc.type || ''}`.toLowerCase();
+    if (filter === 'passenger') {
+        return entity === 'customer' || entity === 'passenger' || /passport|pasos|id|passenger|putnik|manifest/.test(haystack);
+    }
+    if (filter === 'supplier') {
+        return entity === 'supplier' || entity === 'hotel' || /supplier|dobavljac|hotel|contract|ugovor|flight|let/.test(haystack);
+    }
+    if (filter === 'financial') {
+        return entity === 'payment' || entity === 'invoice' || entity === 'receipt' || /invoice|faktura|racun|receipt|potvrda|payment|uplata/.test(haystack);
+    }
+    if (filter === 'operational') {
+        return entity === 'departure' || entity === 'reservation' || entity === 'package' || /voucher|vaucer|itinerary|program|departure|polazak|rooming|seating/.test(haystack);
+    }
+    return true;
+}
 
 const ITEMS_PER_PAGE = 10;
 type UploadErrorKind = 'too_large' | 'failed' | null;
@@ -51,8 +71,14 @@ export default function Documents() {
     const deleteLock = useRef(false);
     const [deletingId, setDeletingId] = useState<string | null>(null);
     const [activeTab, setActiveTab] = useState<'files' | 'intelligence'>('files');
+    const [categoryFilter, setCategoryFilter] = useState<DocumentCategoryFilter>('all');
     const ai = useOptionalGlobalAi();
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    const visibleDocuments = useMemo(
+        () => (documents || []).filter((doc) => matchesDocumentCategory(doc, categoryFilter)),
+        [documents, categoryFilter],
+    );
 
     const totalPages = Math.ceil(totalItems / ITEMS_PER_PAGE);
 
@@ -307,8 +333,40 @@ export default function Documents() {
                 className="hidden"
             />
 
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-                <PageBreadCrumb pageTitle={t.documents.title} />
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t.documents.title}>
+                    {(['all', 'passenger', 'supplier', 'financial', 'operational'] as const).map((fk) => (
+                        <button
+                            key={fk}
+                            type="button"
+                            onClick={() => {
+                                setCategoryFilter(fk);
+                                if (activeTab !== 'files') setActiveTab('files');
+                            }}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                activeTab === 'files' && categoryFilter === fk
+                                    ? 'border-brand-600 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-950/50 dark:text-brand-300'
+                                    : 'border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/[0.04]'
+                            }`}
+                        >
+                            {t.documents.filters[fk]}
+                        </button>
+                    ))}
+                    {ai?.canUseAi && (
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('intelligence')}
+                            className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                                activeTab === 'intelligence'
+                                    ? 'border-brand-600 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-950/50 dark:text-brand-300'
+                                    : 'border-gray-200 text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-white/[0.04]'
+                            }`}
+                        >
+                            {t.documents.filters.awaitingReview}
+                        </button>
+                    )}
+                </div>
+
                 {ai?.canUseAi && (
                     <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 dark:border-gray-800 dark:bg-gray-900">
                         <button
@@ -405,15 +463,27 @@ export default function Documents() {
                         {t.documents.retry}
                     </Button>
                 </div>
-            ) : (documents || []).length === 0 ? (
+            ) : visibleDocuments.length === 0 ? (
                 <EmptyState
                     title={t.documents.noDocuments}
-                    description={searchTerm ? t.documents.searchEmptyDesc : t.documents.initialEmptyDesc}
-                    action={!searchTerm ? { label: t.documents.upload, onClick: handleUploadClick } : undefined}
+                    description={
+                        categoryFilter !== 'all'
+                            ? t.documents.filteredEmptyDesc
+                            : searchTerm
+                              ? t.documents.searchEmptyDesc
+                              : t.documents.initialEmptyDesc
+                    }
+                    action={
+                        categoryFilter !== 'all'
+                            ? { label: t.documents.clearFilter, onClick: () => setCategoryFilter('all') }
+                            : !searchTerm
+                              ? { label: t.documents.upload, onClick: handleUploadClick }
+                              : undefined
+                    }
                 />
             ) : (
                 <>
-                    <DataTable data={documents || []} columns={columns} />
+                    <DataTable data={visibleDocuments} columns={columns} />
                     {totalPages > 1 && (
                         <Pagination
                             currentPage={currentPage}
