@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Link } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
-import { DocsIcon } from "../../icons";
+import { DocsIcon, SparklesIcon } from "../../icons";
 import api from "../../lib/apiClient";
 import { useT } from "../../lib/i18n/context";
 import { useApp } from "../../context/AppContext";
@@ -519,6 +519,17 @@ export default function Settings() {
         </div>
         <Link to="/settings/public-forms" className="whitespace-nowrap rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-emerald-700">
           {t.publicForms.settingsCardAction}
+        </Link>
+      </div>
+
+      <div className="mb-6 flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-50/70 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
+        <SparklesIcon className="h-5 w-5 shrink-0 text-brand-600 dark:text-brand-400" />
+        <div className="flex-1">
+          <p className="text-sm font-medium text-brand-900 dark:text-brand-200">{t.settings.aiProvidersCardTitle || "AI Providers, Models & Entitlements"}</p>
+          <p className="text-xs text-brand-700 dark:text-brand-300">{t.settings.aiProvidersCardDesc || "Manage AI provider connections, model capabilities, and usage limits."}</p>
+        </div>
+        <Link to="/settings/ai" className="whitespace-nowrap rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700">
+          {t.settings.aiProvidersCardAction || "Open AI Providers"}
         </Link>
       </div>
 

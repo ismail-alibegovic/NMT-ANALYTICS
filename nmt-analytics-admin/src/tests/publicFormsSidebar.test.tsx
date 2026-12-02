@@ -21,17 +21,9 @@ vi.mock('../lib/i18n/context', async () => {
   return { useT: () => ({ lang: 'en', t: en, setLang: vi.fn(), toggleLang: vi.fn() }) };
 });
 
-vi.mock('../icons', () => {
-  const stub = () => null;
-  const icons = new Set([
-    'CalenderIcon', 'ChevronDownIcon', 'DollarLineIcon', 'GridIcon', 'HorizontaLDots',
-    'PieChartIcon', 'ShootingStarIcon', 'TimeIcon', 'UserCircleIcon', 'PlugInIcon',
-    'LockIcon', 'PaperPlaneIcon', 'MailIcon', 'FileIcon', 'SettingsIcon',
-    'CloseIcon', 'TrashBinIcon', 'BoxIcon', 'CheckCircleIcon', 'AlertIcon',
-  ]);
-  const mod: Record<string, unknown> = {};
-  icons.forEach((name) => { mod[name] = stub; });
-  return mod;
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('../icons');
+  return Object.fromEntries(Object.keys(actual).map((name) => [name, () => null]));
 });
 
 import AppSidebar from '../layout/AppSidebar';

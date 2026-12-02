@@ -100,10 +100,10 @@ vi.mock('../components/portal/BrandingProvider', () => ({
 }));
 
 vi.mock('../components/common/PageMeta', () => ({ default: () => null }));
-vi.mock('../icons', () => ({
-  DocsIcon: () => null,
-  UserCircleIcon: () => null,
-}));
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<Record<string, unknown>>('../icons');
+  return Object.fromEntries(Object.keys(actual).map((k) => [k, () => null]));
+});
 
 import AuditLogs from '../pages/admin/AuditLogs';
 import Profile from '../pages/Profile';
