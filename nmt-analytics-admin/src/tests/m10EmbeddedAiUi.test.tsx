@@ -296,7 +296,7 @@ describe('M10 Embedded AI Intelligence & Shared Panel', () => {
 
     const { rerender } = render(renderTree());
     fireEvent.click(screen.getByRole('button', { name: 'lang-en' }));
-    fireEvent.click(screen.getByTestId('global-ai-trigger'));
+    fireEvent.click(await screen.findByTestId('global-ai-trigger'));
     const input = await screen.findByPlaceholderText(/Ask a question or describe an action/i);
     fireEvent.change(input, { target: { value: 'Org 1 secret question' } });
     fireEvent.click(screen.getByRole('button', { name: /^Send$/i }));
@@ -310,7 +310,7 @@ describe('M10 Embedded AI Intelligence & Shared Panel', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('global-ai-panel')).not.toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTestId('global-ai-trigger'));
+    fireEvent.click(await screen.findByTestId('global-ai-trigger'));
     expect(screen.queryByText(/Org 1 private answer/i)).not.toBeInTheDocument();
   });
 });

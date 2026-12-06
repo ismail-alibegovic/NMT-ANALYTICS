@@ -150,4 +150,34 @@ describe('M6 AI Commercial Architecture & Provider Management', () => {
     expect(resolved?.scope).toBe('org');
     expect(resolved?.apiKey).toBe('sk-org-key-1234567890');
   });
+
+  it('GET /api/ai-entitlement reports isPlatformAdmin without requiring a separate 403 platform probe', async () => {
+    const app = express();
+    app.use('/api', aiProvidersRouter);
+
+    let isAdminRow: any = null;
+    mockFrom.mockImplementation((table: string) => {
+      const chain: any = {
+        select: vi.fn(() => chain),
+        eq: vi.fn(() => chain),
+        gte: vi.fn(() => chain),
+        maybeSingle: vi.fn(async () => ({
+          data: table === 'platform_admins' ? isAdminRow : { org_id: 'org-test-1', is_enabled: true, status: 'active' },
+          error: null,
+        })),
+        then: (resolve: any, reject?: any) => Promise.resolve({ data: [], error: null }).then(resolve, reject),
+      };
+      return chain;
+    });
+
+    const regularRes = await request(app).get('/api/ai-entitlement');
+    expect(regularRes.status).toBe(200);
+    expect(regularRes.body.isPlatformAdmin).toBe(false);
+    expect(regularRes.body.entitlement.is_enabled).toBe(true);
+
+    isAdminRow = { user_id: 'user-1' };
+    const adminRes = await request(app).get('/api/ai-entitlement');
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.isPlatformAdmin).toBe(true);
+  });
 });

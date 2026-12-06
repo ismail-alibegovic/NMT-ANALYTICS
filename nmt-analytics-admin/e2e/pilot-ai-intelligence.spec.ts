@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 
 const configured =
   process.env.E2E_RUN_BROWSER === '1' &&
+  process.env.E2E_LIVE_AI_PROVIDER === '1' &&
   (Boolean(process.env.E2E_SUPABASE_SESSION_JSON) || (Boolean(process.env.E2E_MANAGER_EMAIL) && Boolean(process.env.E2E_MANAGER_PASSWORD)));
 
 test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification', () => {
@@ -37,7 +38,7 @@ test.describe('Travline Intelligence — Live Preview AI & HCNSEC Verification',
   });
 
   test('verifies HCNSEC provider test, model discovery, playground, grounded AI chat, package draft execution, and executive signals', async ({ page }) => {
-    test.skip(!configured, 'BLOCKED: isolated staging session or credentials required');
+    test.skip(!configured, 'BLOCKED: live external AI provider (HCNSEC) required (set E2E_LIVE_AI_PROVIDER=1)');
     test.setTimeout(240_000);
 
     const serverErrors: Array<{ status: number; url: string; body?: string }> = [];

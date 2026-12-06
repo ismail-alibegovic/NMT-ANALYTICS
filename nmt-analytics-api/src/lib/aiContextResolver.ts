@@ -1,4 +1,5 @@
 import { supabaseAdmin } from './supabase';
+import { normalizeCurrency, toMoneyCents, fromMoneyCents } from './currency';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MANAGER_ROLES = new Set(['manager', 'director', 'super_admin']);
@@ -169,13 +170,13 @@ export async function resolveAuthorizedPageContext(
         const route = `/customers/${cust.id}`;
         entityRefs[route] = { type: 'customer', label: cust.full_name, route };
         const activeRes = (resRows || []) as any[];
-        const openByCurrency: Record<string, number> = {};
+        const openCentsByCurrency: Record<string, number> = {};
         if (isManagerPlus) {
           for (const r of activeRes) {
-            const due = Number(r.balance_due || 0);
-            if (due > 0) {
-              const cur = r.currency || 'BAM';
-              openByCurrency[cur] = Number(((openByCurrency[cur] || 0) + due).toFixed(2));
+            const dueCents = toMoneyCents(r.balance_due);
+            if (dueCents > 0) {
+              const cur = normalizeCurrency(r.currency);
+              openCentsByCurrency[cur] = (openCentsByCurrency[cur] || 0) + dueCents;
             }
             entityRefs[`/reservations/${r.id}`] = {
               type: 'reservation',
@@ -184,6 +185,11 @@ export async function resolveAuthorizedPageContext(
             };
           }
         }
+        const openByCurrency = Object.fromEntries(
+          Object.entries(openCentsByCurrency)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([cur, cents]) => [cur, fromMoneyCents(cents)]),
+        );
         focusedData = {
           entityType: 'customer',
           customer: cust,
@@ -368,7 +374,7 @@ export async function resolveAuthorizedPageContext(
     } else if (entityType === 'hotel' && entityId) {
       const { data: hotel } = await supabaseAdmin
         .from('hotels')
-        .select('id, name, city, country, stars, hotel_rooms(id, room_type, total_rooms), hotel_allocations(id, departure_id, allocated_rooms, check_in, check_out)')
+        .select('id, name, destination, country, stars, total_rooms, hotel_rooms(id, room_type, total, available, capacity), hotel_allocations(id, departure_id, rooms_reserved, check_in, check_out)')
         .eq('id', entityId)
         .eq('org_id', orgId)
         .maybeSingle();
@@ -381,7 +387,7 @@ export async function resolveAuthorizedPageContext(
     } else if (entityType === 'itinerary' && entityId) {
       const { data: itin } = await supabaseAdmin
         .from('itineraries')
-        .select('id, title, destination, status, duration_days')
+        .select('id, title, destination, status, travel_start, travel_end, travelers, currency')
         .eq('id', entityId)
         .eq('org_id', orgId)
         .maybeSingle();

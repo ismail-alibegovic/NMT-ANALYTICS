@@ -340,4 +340,59 @@ describe('UX Refinement Consolidation Suite', () => {
     expect(screen.queryByText('Crew Automations')).not.toBeInTheDocument();
     expect(screen.queryByText('Revenue Copilot')).not.toBeInTheDocument();
   });
+
+  it('GlobalAiProvider avoids calling /platform/ai-providers for non-platform-admins and loads providers only when isPlatformAdmin is true', async () => {
+    localStorage.setItem('travline_lang', 'en');
+    h.getEntitlement.mockResolvedValue({
+      entitlement: { is_enabled: true, status: 'active', emergency_disabled: false },
+      consumption: { monthRequests: 0, monthTokens: 0 },
+      isPlatformAdmin: false,
+    });
+
+    function AiAdminProbe() {
+      const { canUseAi, isPlatformAdmin } = useGlobalAi();
+      return <div data-testid="ai-probe">{`${canUseAi}:${isPlatformAdmin}`}</div>;
+    }
+
+    const firstRender = render(
+      <HelmetProvider>
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <I18nProvider>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/dashboard" element={<AiAdminProbe />} />
+              </Route>
+            </Routes>
+          </I18nProvider>
+        </MemoryRouter>
+      </HelmetProvider>,
+    );
+
+    expect(await screen.findByText('true:false')).toBeInTheDocument();
+    expect(h.listProviders).not.toHaveBeenCalled();
+    firstRender.unmount();
+
+    h.getEntitlement.mockResolvedValue({
+      entitlement: { is_enabled: true, status: 'active', emergency_disabled: false },
+      consumption: { monthRequests: 0, monthTokens: 0 },
+      isPlatformAdmin: true,
+    });
+
+    render(
+      <HelmetProvider>
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <I18nProvider>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/dashboard" element={<AiAdminProbe />} />
+              </Route>
+            </Routes>
+          </I18nProvider>
+        </MemoryRouter>
+      </HelmetProvider>,
+    );
+
+    expect(await screen.findByText('true:true')).toBeInTheDocument();
+    expect(h.listProviders).toHaveBeenCalledTimes(1);
+  });
 });

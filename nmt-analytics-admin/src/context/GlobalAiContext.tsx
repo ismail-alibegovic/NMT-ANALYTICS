@@ -120,7 +120,7 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   const loadedHistoryRef = useRef(false);
   const prevScopeKeyRef = useRef<string | null>(null);
 
-  const canUseAi = Boolean(roleEligible && aiEntitled !== false);
+  const canUseAi = Boolean(roleEligible && aiEntitled === true);
 
   const scopeKey = `${userContext?.org?.id || ''}:${userContext?.user?.id || ''}`;
 
@@ -167,36 +167,50 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!roleEligible || !userContext?.org?.id) {
       setAiEntitled(false);
+      setIsPlatformAdmin(false);
+      setPlatformProviders([]);
+      setPlatformModels([]);
       return;
     }
     let active = true;
     getOrgAiEntitlement()
       .then((ent) => {
-        if (active) {
-          const enabled = Boolean(ent?.entitlement?.is_enabled && !ent?.entitlement?.emergency_disabled);
-          setAiEntitled(enabled);
-        }
-      })
-      .catch(() => {
-        if (active) setAiEntitled(true);
-      });
-
-    listPlatformAiProviders()
-      .then((provRes) => {
         if (!active) return;
-        const rows = Array.isArray(provRes) ? provRes : [];
-        setIsPlatformAdmin(true);
-        setPlatformProviders(rows);
-        if (rows.length > 0) {
-          listPlatformAiModels()
-            .then((modRes) => {
-              if (active) setPlatformModels(Array.isArray(modRes) ? modRes : []);
+        const enabled = Boolean(
+          ent?.entitlement?.is_enabled &&
+            !ent?.entitlement?.emergency_disabled &&
+            (!ent?.entitlement?.status || ['trial', 'active'].includes(ent.entitlement.status)),
+        );
+        setAiEntitled(enabled);
+
+        if (ent?.isPlatformAdmin === true) {
+          setIsPlatformAdmin(true);
+          listPlatformAiProviders()
+            .then((provRes) => {
+              if (!active) return;
+              const rows = Array.isArray(provRes) ? provRes : [];
+              setPlatformProviders(rows);
+              if (rows.length > 0) {
+                listPlatformAiModels()
+                  .then((modRes) => {
+                    if (active) setPlatformModels(Array.isArray(modRes) ? modRes : []);
+                  })
+                  .catch(() => undefined);
+              }
             })
             .catch(() => undefined);
+        } else {
+          setIsPlatformAdmin(false);
+          setPlatformProviders([]);
+          setPlatformModels([]);
         }
       })
       .catch(() => {
-        if (active) setIsPlatformAdmin(false);
+        if (!active) return;
+        setAiEntitled(false);
+        setIsPlatformAdmin(false);
+        setPlatformProviders([]);
+        setPlatformModels([]);
       });
 
     return () => {

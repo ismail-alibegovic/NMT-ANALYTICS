@@ -248,10 +248,11 @@ describe('M11 Proactive Intelligence UI Components', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'lang-en' }));
+    const briefingBtn = await screen.findByRole('button', { name: 'Daily Briefing' });
     expect(mockGetDailyBriefing).not.toHaveBeenCalled();
     expect(mockStreamAssistant).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Daily Briefing' }));
+    fireEvent.click(briefingBtn);
     await waitFor(() => {
       expect(screen.getByTestId('daily-briefing-panel')).toBeInTheDocument();
     });

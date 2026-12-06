@@ -51,6 +51,7 @@ import analyticsRouter from '../routes/analytics';
 import reportsRouter from '../routes/reports';
 import installmentsRouter from '../routes/installments';
 import { runAuthorizedReadOnlyTools } from '../lib/aiToolRegistry';
+import { resolveAuthorizedPageContext } from '../lib/aiContextResolver';
 
 function createPaymentsQueryChain(rows: any[], eqCalls: Array<[string, any]>) {
   const chain: any = {
@@ -118,6 +119,8 @@ describe('Revenue Copilot authorization & multi-currency financial integrity', (
           select: vi.fn(() => chain),
           eq: vi.fn(() => chain),
           neq: vi.fn(() => chain),
+          in: vi.fn(() => chain),
+          is: vi.fn(() => chain),
           gt: vi.fn(() => chain),
           gte: vi.fn(() => chain),
           order: vi.fn(() => chain),
@@ -138,6 +141,61 @@ describe('Revenue Copilot authorization & multi-currency financial integrity', (
       const managerTools = await runAuthorizedReadOnlyTools('org-alpha', 'manager');
       expect(managerTools).toHaveProperty('search_open_balances');
       expect(managerTools).toHaveProperty('get_financial_summary');
+    });
+
+    it('get_financial_summary queries canonical payments and supplier_payables without nonexistent columns and separates currencies', async () => {
+      const selectedColsByTable: Record<string, string> = {};
+      const paymentRows = [
+        { amount: 1200.5, currency: 'BAM', status: 'succeeded' },
+        { amount: 200.25, currency: 'BAM', status: 'refunded' },
+        { amount: 500, currency: 'EUR', status: 'succeeded' },
+      ];
+      const payableRows = [
+        { id: 'pay-1', amount: 800, currency: 'BAM', cancelled_at: null },
+        { id: 'pay-2', amount: 300, currency: 'EUR', cancelled_at: null },
+      ];
+      const entryRows = [
+        { payable_id: 'pay-1', amount: 250 },
+        { payable_id: 'pay-1', amount: -50 },
+      ];
+
+      mockFrom.mockImplementation((table: string) => {
+        const chain: any = {
+          select: vi.fn((cols: string) => {
+            selectedColsByTable[table] = cols;
+            return chain;
+          }),
+          eq: vi.fn(() => chain),
+          neq: vi.fn(() => chain),
+          in: vi.fn(() => chain),
+          is: vi.fn(() => chain),
+          gt: vi.fn(() => chain),
+          gte: vi.fn(() => chain),
+          order: vi.fn(() => chain),
+          limit: vi.fn(() => chain),
+          then: (resolve: any, reject?: any) => {
+            const data =
+              table === 'payments'
+                ? paymentRows
+                : table === 'supplier_payables'
+                  ? payableRows
+                  : table === 'supplier_payable_entries'
+                    ? entryRows
+                    : [];
+            return Promise.resolve({ data, error: null }).then(resolve, reject);
+          },
+        };
+        return chain;
+      });
+
+      const managerTools = await runAuthorizedReadOnlyTools('org-alpha', 'manager');
+      expect(selectedColsByTable.payments).not.toContain('payment_type');
+      expect(selectedColsByTable.supplier_payables).toContain('cancelled_at');
+      expect(managerTools.get_financial_summary).toEqual({
+        receivedByCurrency: { BAM: 1200.5, EUR: 500 },
+        refundsByCurrency: { BAM: 200.25 },
+        unpaidSupplierObligationsByCurrency: { BAM: 600, EUR: 300 },
+      });
     });
 
     it('scopes /api/ai/revenue-down strictly to authenticated req.orgId even if query contains another org_id', async () => {
@@ -361,6 +419,91 @@ describe('Revenue Copilot authorization & multi-currency financial integrity', (
         { currency: 'BAM', totalScheduled: 500, paidScheduled: 500, outstandingScheduled: 0 },
         { currency: 'EUR', totalScheduled: 250, paidScheduled: 0, outstandingScheduled: 250 },
       ]);
+    });
+  });
+
+  describe('Canonical schema alignment in AI context resolver', () => {
+    it('resolveAuthorizedPageContext queries canonical hotels, hotel_rooms, and hotel_allocations columns', async () => {
+      const hotelId = '11111111-1111-4111-8111-111111111111';
+      const selectedCols: Record<string, string> = {};
+      const hotelRecord = {
+        id: hotelId,
+        name: 'Hotel Dubrovnik',
+        destination: 'Dubrovnik',
+        country: 'HR',
+        stars: 4,
+        total_rooms: 50,
+        hotel_rooms: [{ id: 'room-1', room_type: 'Double', total: 20, available: 12, capacity: 2 }],
+        hotel_allocations: [{ id: 'alloc-1', departure_id: 'dep-1', rooms_reserved: 8, check_in: '2026-07-01', check_out: '2026-07-05' }],
+      };
+
+      mockFrom.mockImplementation((table: string) => {
+        const chain: any = {
+          select: vi.fn((cols: string) => {
+            selectedCols[table] = cols;
+            return chain;
+          }),
+          eq: vi.fn(() => chain),
+          maybeSingle: vi.fn(async () => ({ data: hotelRecord, error: null })),
+        };
+        return chain;
+      });
+
+      const result = await resolveAuthorizedPageContext('org-alpha', 'manager', {
+        route: `/operations/hotels/${hotelId}`,
+        entityType: 'hotel',
+        entityId: hotelId,
+      });
+
+      expect(selectedCols.hotels).toContain('destination');
+      expect(selectedCols.hotels).toContain('hotel_rooms(id, room_type, total, available, capacity)');
+      expect(selectedCols.hotels).toContain('hotel_allocations(id, departure_id, rooms_reserved, check_in, check_out)');
+      expect(selectedCols.hotels).not.toMatch(/\bcity\b/);
+      expect(selectedCols.hotels).not.toContain('total_rooms)');
+      expect(selectedCols.hotels).not.toContain('allocated_rooms');
+      expect(result.resolvedContext.entityLabel).toBe('Hotel Dubrovnik');
+      expect(result.focusedData?.hotel).toEqual(hotelRecord);
+    });
+
+    it('resolveAuthorizedPageContext queries canonical itineraries columns without nonexistent duration_days', async () => {
+      const itineraryId = '22222222-2222-4222-8222-222222222222';
+      const selectedCols: Record<string, string> = {};
+      const itineraryRecord = {
+        id: itineraryId,
+        title: 'Adriatic Explorer',
+        destination: 'Split',
+        status: 'confirmed',
+        travel_start: '2026-08-10',
+        travel_end: '2026-08-17',
+        travelers: 24,
+        currency: 'EUR',
+      };
+
+      mockFrom.mockImplementation((table: string) => {
+        const chain: any = {
+          select: vi.fn((cols: string) => {
+            selectedCols[table] = cols;
+            return chain;
+          }),
+          eq: vi.fn(() => chain),
+          maybeSingle: vi.fn(async () => ({ data: itineraryRecord, error: null })),
+        };
+        return chain;
+      });
+
+      const result = await resolveAuthorizedPageContext('org-alpha', 'agent', {
+        route: `/itineraries/${itineraryId}`,
+        entityType: 'itinerary',
+        entityId: itineraryId,
+      });
+
+      expect(selectedCols.itineraries).toContain('travel_start');
+      expect(selectedCols.itineraries).toContain('travel_end');
+      expect(selectedCols.itineraries).toContain('travelers');
+      expect(selectedCols.itineraries).toContain('currency');
+      expect(selectedCols.itineraries).not.toContain('duration_days');
+      expect(result.resolvedContext.entityLabel).toBe('Adriatic Explorer');
+      expect(result.focusedData?.itinerary).toEqual(itineraryRecord);
     });
   });
 });

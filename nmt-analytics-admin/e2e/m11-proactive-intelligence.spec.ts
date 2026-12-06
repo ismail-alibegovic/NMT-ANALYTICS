@@ -98,9 +98,9 @@ test.describe('Milestone 11 — Proactive Intelligence, Departure Readiness & Da
     await expect(page.getByTestId('departure-readiness-status-badge')).toBeVisible();
     await page.screenshot({ path: `${SCREENSHOT_DIR}/m11-departure-readiness.png`, fullPage: false });
 
-    // 4. Ask AI hand-off from Departure Readiness Checklist into Global AI Panel
+    // 4. Ask AI hand-off from Departure Readiness Checklist into Global AI Panel (when live AI provider is configured)
     const askReadinessBtn = checklist.getByRole('button', { name: /Review blockers with AI|Analiziraj blokere putem AI/i });
-    if (await askReadinessBtn.isVisible().catch(() => false)) {
+    if (process.env.E2E_LIVE_AI_PROVIDER === '1' && (await askReadinessBtn.isVisible().catch(() => false))) {
       await askReadinessBtn.click();
       const panel = page.getByTestId('global-ai-panel');
       await expect(panel).toBeVisible({ timeout: 15_000 });

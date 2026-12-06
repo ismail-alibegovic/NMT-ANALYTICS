@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { supabaseAdmin } from './supabase';
 import { hasAccess } from '../types/roles';
+import { normalizeCurrency, toMoneyCents, fromMoneyCents } from './currency';
 
 export interface TypedBusinessTool<TInput = any> {
   name: string;
@@ -11,8 +12,6 @@ export interface TypedBusinessTool<TInput = any> {
   inputSchema: z.ZodType<TInput>;
   execute: (orgId: string, role: string, args: TInput) => Promise<Record<string, any>>;
 }
-
-const MANAGER_ROLES = new Set(['manager', 'director', 'super_admin']);
 
 const ACADEMY_KNOWLEDGE = [
   { topic: 'customers', title: 'Customers', summary: 'Central CRM directory (/customers) storing traveler/client contact details and linked inquiries, quotations, and reservations.' },
@@ -125,11 +124,17 @@ export const BUSINESS_TOOL_REGISTRY: TypedBusinessTool[] = [
         .order('balance_due', { ascending: false })
         .limit(args.limit || 15);
 
-      const byCurrency: Record<string, number> = {};
+      const centsByCurrency: Record<string, number> = {};
       for (const r of (data || []) as any[]) {
-        const cur = r.currency || 'BAM';
-        byCurrency[cur] = Number(((byCurrency[cur] || 0) + Number(r.balance_due || 0)).toFixed(2));
+        const cur = normalizeCurrency(r.currency);
+        const cents = toMoneyCents(r.balance_due);
+        centsByCurrency[cur] = (centsByCurrency[cur] || 0) + cents;
       }
+      const byCurrency = Object.fromEntries(
+        Object.entries(centsByCurrency)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([cur, cents]) => [cur, fromMoneyCents(cents)]),
+      );
       return {
         openBalanceCount: (data || []).length,
         totalOpenByCurrency: byCurrency,
@@ -153,46 +158,67 @@ export const BUSINESS_TOOL_REGISTRY: TypedBusinessTool[] = [
     inputSchema: z.object({}),
     execute: async (orgId, role) => {
       if (!hasAccess('manager', role)) return { error: 'INSUFFICIENT_ROLE_FOR_FINANCIAL_DATA' };
-      const [{ data: payRows }, { data: supRows }] = await Promise.all([
+      const [{ data: payRows }, { data: supRows }, { data: supEntries }] = await Promise.all([
         supabaseAdmin
           .from('payments')
-          .select('amount, currency, status, payment_type')
+          .select('amount, currency, status')
           .eq('org_id', orgId)
-          .eq('status', 'succeeded')
+          .in('status', ['succeeded', 'refunded'])
+          .limit(500),
+        supabaseAdmin
+          .from('supplier_payables')
+          .select('id, amount, currency, cancelled_at')
+          .eq('org_id', orgId)
+          .is('cancelled_at', null)
           .limit(300),
         supabaseAdmin
-          .from('supplier_obligations')
-          .select('amount, paid_amount, currency, status')
+          .from('supplier_payable_entries')
+          .select('payable_id, amount')
           .eq('org_id', orgId)
-          .neq('status', 'cancelled')
-          .limit(200),
+          .limit(1000),
       ]);
 
-      const receivedByCurrency: Record<string, number> = {};
-      const refundsByCurrency: Record<string, number> = {};
+      const receivedCentsByCurrency: Record<string, number> = {};
+      const refundsCentsByCurrency: Record<string, number> = {};
       for (const p of (payRows || []) as any[]) {
-        const cur = String(p.currency || 'BAM');
-        const amt = Number(p.amount || 0);
-        if (amt < 0 || p.payment_type === 'refund') {
-          refundsByCurrency[cur] = Number(((refundsByCurrency[cur] || 0) + Math.abs(amt)).toFixed(2));
-        } else {
-          receivedByCurrency[cur] = Number(((receivedByCurrency[cur] || 0) + amt).toFixed(2));
+        const cur = normalizeCurrency(p.currency);
+        const cents = toMoneyCents(p.amount);
+        if (p.status === 'refunded' || cents < 0) {
+          refundsCentsByCurrency[cur] = (refundsCentsByCurrency[cur] || 0) + Math.abs(cents);
+        } else if (p.status === 'succeeded') {
+          receivedCentsByCurrency[cur] = (receivedCentsByCurrency[cur] || 0) + cents;
         }
       }
 
-      const unpaidObligationsByCurrency: Record<string, number> = {};
+      const paidByPayableId = new Map<string, number>();
+      for (const entry of (supEntries || []) as any[]) {
+        if (!entry?.payable_id) continue;
+        paidByPayableId.set(entry.payable_id, (paidByPayableId.get(entry.payable_id) || 0) + toMoneyCents(entry.amount));
+      }
+
+      const unpaidObligationsCentsByCurrency: Record<string, number> = {};
       for (const s of (supRows || []) as any[]) {
-        const cur = String(s.currency || 'BAM');
-        const unpaid = Math.max(0, Number(s.amount || 0) - Number(s.paid_amount || 0));
-        if (unpaid > 0) {
-          unpaidObligationsByCurrency[cur] = Number(((unpaidObligationsByCurrency[cur] || 0) + unpaid).toFixed(2));
+        if (s.cancelled_at) continue;
+        const cur = normalizeCurrency(s.currency);
+        const totalCents = toMoneyCents(s.amount);
+        const paidCents = paidByPayableId.get(s.id) || 0;
+        const unpaidCents = Math.max(0, totalCents - paidCents);
+        if (unpaidCents > 0) {
+          unpaidObligationsCentsByCurrency[cur] = (unpaidObligationsCentsByCurrency[cur] || 0) + unpaidCents;
         }
       }
+
+      const toMoneyMap = (centsMap: Record<string, number>): Record<string, number> =>
+        Object.fromEntries(
+          Object.entries(centsMap)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([cur, cents]) => [cur, fromMoneyCents(cents)]),
+        );
 
       return {
-        receivedByCurrency,
-        refundsByCurrency,
-        unpaidSupplierObligationsByCurrency: unpaidObligationsByCurrency,
+        receivedByCurrency: toMoneyMap(receivedCentsByCurrency),
+        refundsByCurrency: toMoneyMap(refundsCentsByCurrency),
+        unpaidSupplierObligationsByCurrency: toMoneyMap(unpaidObligationsCentsByCurrency),
       };
     },
   },

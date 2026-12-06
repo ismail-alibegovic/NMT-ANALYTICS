@@ -141,7 +141,7 @@ router.get('/ai-entitlement', authenticateToken, requireOrgContext, async (req: 
   const now = new Date();
   const monthStartIso = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
 
-  const [{ data: ent, error }, { data: logs }] = await Promise.all([
+  const [{ data: ent, error }, { data: logs }, { data: platformAdminRow }] = await Promise.all([
     supabaseAdmin.from('org_ai_entitlements').select('*').eq('org_id', orgId).maybeSingle(),
     supabaseAdmin
       .from('ai_usage_logs')
@@ -149,6 +149,14 @@ router.get('/ai-entitlement', authenticateToken, requireOrgContext, async (req: 
       .eq('org_id', orgId)
       .gte('created_at', monthStartIso)
       .eq('status', 'succeeded'),
+    req.user?.id
+      ? supabaseAdmin
+          .from('platform_admins')
+          .select('user_id')
+          .eq('user_id', req.user.id)
+          .eq('is_active', true)
+          .maybeSingle()
+      : Promise.resolve({ data: null, error: null }),
   ]);
 
   if (error) return handleSupabaseError(res, error, 'Failed to load AI entitlement');
@@ -170,6 +178,7 @@ router.get('/ai-entitlement', authenticateToken, requireOrgContext, async (req: 
       monthRequests,
       monthTokens,
     },
+    isPlatformAdmin: Boolean(platformAdminRow),
   });
 });
 

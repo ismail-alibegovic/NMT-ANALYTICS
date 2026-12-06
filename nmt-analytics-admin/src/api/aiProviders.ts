@@ -111,6 +111,7 @@ export interface OrgAiEntitlementResponse {
     monthRequests: number;
     monthTokens: number;
   };
+  isPlatformAdmin?: boolean;
 }
 
 const AI_LONG_TIMEOUT = { timeout: 60000 };
