@@ -11,4 +11,5 @@ ALTER TABLE public.ai_action_proposals
 
 ALTER TABLE public.ai_action_proposals
   ADD COLUMN IF NOT EXISTS execution_started_at TIMESTAMPTZ,
-  ADD COLUMN IF NOT EXISTS execution_error TEXT;
+  ADD COLUMN IF NOT EXISTS execution_error TEXT,
+  ADD COLUMN IF NOT EXISTS execution_token UUID;

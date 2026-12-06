@@ -529,6 +529,19 @@ router.patch(
   },
 );
 
+export function deterministicActionRecordId(orgId: string, source: string, sourceId: string): string {
+  const digest = crypto.createHash('sha256').update(`travline-action:${orgId}:${source}:${sourceId}`).digest();
+  const bytes = Buffer.from(digest.subarray(0, 16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+function isDuplicateKeyError(err: any): boolean {
+  return Boolean(err && (err.code === '23505' || /duplicate key/i.test(String(err.message || ''))));
+}
+
 export async function executeValidatedActionRecord(params: {
   orgId: string;
   userId: string;
@@ -536,15 +549,30 @@ export async function executeValidatedActionRecord(params: {
   validatedData: any;
   source?: 'ai_proposal' | 'ai_workflow';
   sourceId?: string;
+  recoverExisting?: boolean;
 }): Promise<Record<string, any>> {
-  const { orgId, userId, actionType, validatedData: b, source = 'ai_proposal', sourceId = '' } = params;
+  const { orgId, userId, actionType, validatedData: b, source = 'ai_proposal', sourceId = '', recoverExisting = false } = params;
   const auditUserId = userId || '00000000-0000-0000-0000-000000000000';
   const sourceMeta = source === 'ai_workflow' ? { source, workflowId: sourceId } : { source, proposalId: sourceId };
+  const recordId = sourceId ? deterministicActionRecordId(orgId, source, sourceId) : undefined;
 
   if (actionType === 'create_inquiry') {
+    if (recoverExisting && recordId) {
+      const { data: existingInq } = await supabaseAdmin
+        .from('inquiries')
+        .select('id, contact_name, stage')
+        .eq('id', recordId)
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (existingInq) {
+        return { entityType: 'inquiry', entityId: existingInq.id, route: '/inquiries', record: existingInq };
+      }
+    }
+
     const { data: inq, error: inqErr } = await supabaseAdmin
       .from('inquiries')
       .insert({
+        ...(recordId ? { id: recordId } : {}),
         org_id: orgId,
         contact_name: b.contactName,
         phone: b.phone || null,
@@ -562,7 +590,20 @@ export async function executeValidatedActionRecord(params: {
       })
       .select('id, contact_name, stage')
       .single();
-    if (inqErr || !inq) throw new Error(inqErr?.message || 'Inquiry insert failed');
+    if (inqErr || !inq) {
+      if (recordId && isDuplicateKeyError(inqErr)) {
+        const { data: recoveredInq, error: recErr } = await supabaseAdmin
+          .from('inquiries')
+          .select('id, contact_name, stage')
+          .eq('id', recordId)
+          .eq('org_id', orgId)
+          .single();
+        if (!recErr && recoveredInq) {
+          return { entityType: 'inquiry', entityId: recoveredInq.id, route: '/inquiries', record: recoveredInq };
+        }
+      }
+      throw new Error(inqErr?.message || 'Inquiry insert failed');
+    }
     await logAuditEntry({
       org_id: orgId,
       user_id: auditUserId,
@@ -576,9 +617,22 @@ export async function executeValidatedActionRecord(params: {
   }
 
   if (actionType === 'create_customer_draft') {
+    if (recoverExisting && recordId) {
+      const { data: existingCust } = await supabaseAdmin
+        .from('customers')
+        .select('id, full_name')
+        .eq('id', recordId)
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (existingCust) {
+        return { entityType: 'customer', entityId: existingCust.id, route: `/customers/${existingCust.id}`, record: existingCust };
+      }
+    }
+
     const { data: cust, error: custErr } = await supabaseAdmin
       .from('customers')
       .insert({
+        ...(recordId ? { id: recordId } : {}),
         org_id: orgId,
         full_name: b.fullName,
         phone: b.phone || null,
@@ -587,7 +641,20 @@ export async function executeValidatedActionRecord(params: {
       })
       .select('id, full_name')
       .single();
-    if (custErr || !cust) throw new Error(custErr?.message || 'Customer insert failed');
+    if (custErr || !cust) {
+      if (recordId && isDuplicateKeyError(custErr)) {
+        const { data: recoveredCust, error: recErr } = await supabaseAdmin
+          .from('customers')
+          .select('id, full_name')
+          .eq('id', recordId)
+          .eq('org_id', orgId)
+          .single();
+        if (!recErr && recoveredCust) {
+          return { entityType: 'customer', entityId: recoveredCust.id, route: `/customers/${recoveredCust.id}`, record: recoveredCust };
+        }
+      }
+      throw new Error(custErr?.message || 'Customer insert failed');
+    }
     await logAuditEntry({
       org_id: orgId,
       user_id: auditUserId,
@@ -601,9 +668,22 @@ export async function executeValidatedActionRecord(params: {
   }
 
   if (actionType === 'create_package_draft') {
+    if (recoverExisting && recordId) {
+      const { data: existingPkg } = await supabaseAdmin
+        .from('packages')
+        .select('id, name, destination')
+        .eq('id', recordId)
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (existingPkg) {
+        return { entityType: 'package', entityId: existingPkg.id, route: `/packages/${existingPkg.id}`, record: existingPkg };
+      }
+    }
+
     const { data: pkg, error: pkgErr } = await supabaseAdmin
       .from('packages')
       .insert({
+        ...(recordId ? { id: recordId } : {}),
         org_id: orgId,
         name: b.name,
         destination: b.destination,
@@ -620,7 +700,20 @@ export async function executeValidatedActionRecord(params: {
       })
       .select('id, name, destination')
       .single();
-    if (pkgErr || !pkg) throw new Error(pkgErr?.message || 'Package insert failed');
+    if (pkgErr || !pkg) {
+      if (recordId && isDuplicateKeyError(pkgErr)) {
+        const { data: recoveredPkg, error: recErr } = await supabaseAdmin
+          .from('packages')
+          .select('id, name, destination')
+          .eq('id', recordId)
+          .eq('org_id', orgId)
+          .single();
+        if (!recErr && recoveredPkg) {
+          return { entityType: 'package', entityId: recoveredPkg.id, route: `/packages/${recoveredPkg.id}`, record: recoveredPkg };
+        }
+      }
+      throw new Error(pkgErr?.message || 'Package insert failed');
+    }
     await logAuditEntry({
       org_id: orgId,
       user_id: auditUserId,
@@ -634,6 +727,18 @@ export async function executeValidatedActionRecord(params: {
   }
 
   if (actionType === 'create_departure_draft') {
+    if (recoverExisting && recordId) {
+      const { data: existingDep } = await supabaseAdmin
+        .from('departures')
+        .select('id, depart_at, capacity, status')
+        .eq('id', recordId)
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (existingDep) {
+        return { entityType: 'departure', entityId: existingDep.id, route: `/departures/${existingDep.id}`, record: existingDep };
+      }
+    }
+
     const { data: pkgOwner, error: pkgLookupErr } = await supabaseAdmin
       .from('packages')
       .select('id, name, currency, transport_type')
@@ -649,6 +754,7 @@ export async function executeValidatedActionRecord(params: {
     const { data: dep, error: depErr } = await supabaseAdmin
       .from('departures')
       .insert({
+        ...(recordId ? { id: recordId } : {}),
         org_id: orgId,
         package_id: pkgOwner.id,
         depart_at: departAtIso,
@@ -660,7 +766,20 @@ export async function executeValidatedActionRecord(params: {
       })
       .select('id, depart_at, capacity, status')
       .single();
-    if (depErr || !dep) throw new Error(depErr?.message || 'Departure insert failed');
+    if (depErr || !dep) {
+      if (recordId && isDuplicateKeyError(depErr)) {
+        const { data: recoveredDep, error: recErr } = await supabaseAdmin
+          .from('departures')
+          .select('id, depart_at, capacity, status')
+          .eq('id', recordId)
+          .eq('org_id', orgId)
+          .single();
+        if (!recErr && recoveredDep) {
+          return { entityType: 'departure', entityId: recoveredDep.id, route: `/departures/${recoveredDep.id}`, record: recoveredDep };
+        }
+      }
+      throw new Error(depErr?.message || 'Departure insert failed');
+    }
 
     try {
       if (typeof materializeDepartureAccommodationFromPackage === 'function') {
@@ -698,6 +817,18 @@ export async function executeValidatedActionRecord(params: {
   }
 
   // create_quotation_draft
+  if (recoverExisting && recordId) {
+    const { data: existingQuo } = await supabaseAdmin
+      .from('quotations')
+      .select('id, reference, title, status')
+      .eq('id', recordId)
+      .eq('org_id', orgId)
+      .maybeSingle();
+    if (existingQuo) {
+      return { entityType: 'quotation', entityId: existingQuo.id, route: `/quotations/${existingQuo.id}`, record: existingQuo };
+    }
+  }
+
   const netTotal = b.items.reduce((s: number, it: any) => s + it.quantity * it.netUnitPrice, 0);
   const sellTotal = b.items.reduce(
     (s: number, it: any) => s + it.quantity * it.netUnitPrice * (1 + it.markupPercent / 100),
@@ -707,6 +838,7 @@ export async function executeValidatedActionRecord(params: {
   const { data: quo, error: quoErr } = await supabaseAdmin
     .from('quotations')
     .insert({
+      ...(recordId ? { id: recordId } : {}),
       org_id: orgId,
       reference: ref,
       title: b.title,
@@ -719,7 +851,20 @@ export async function executeValidatedActionRecord(params: {
     })
     .select('id, reference, title, status')
     .single();
-  if (quoErr || !quo) throw new Error(quoErr?.message || 'Quotation insert failed');
+  if (quoErr || !quo) {
+    if (recordId && isDuplicateKeyError(quoErr)) {
+      const { data: recoveredQuo, error: recErr } = await supabaseAdmin
+        .from('quotations')
+        .select('id, reference, title, status')
+        .eq('id', recordId)
+        .eq('org_id', orgId)
+        .single();
+      if (!recErr && recoveredQuo) {
+        return { entityType: 'quotation', entityId: recoveredQuo.id, route: `/quotations/${recoveredQuo.id}`, record: recoveredQuo };
+      }
+    }
+    throw new Error(quoErr?.message || 'Quotation insert failed');
+  }
 
   const itemRows = b.items.map((it: any, idx: number) => ({
     org_id: orgId,
@@ -735,8 +880,21 @@ export async function executeValidatedActionRecord(params: {
     currency: b.currency,
     included: true,
   }));
-  const { error: itemsErr } = await supabaseAdmin.from('quotation_items').insert(itemRows);
-  if (itemsErr) throw new Error(itemsErr.message);
+  if (recoverExisting && recordId) {
+    const { data: existingItems } = await supabaseAdmin
+      .from('quotation_items')
+      .select('id')
+      .eq('quotation_id', quo.id)
+      .eq('org_id', orgId)
+      .limit(1);
+    if (!existingItems || existingItems.length === 0) {
+      const { error: itemsErr } = await supabaseAdmin.from('quotation_items').insert(itemRows);
+      if (itemsErr) throw new Error(itemsErr.message);
+    }
+  } else {
+    const { error: itemsErr } = await supabaseAdmin.from('quotation_items').insert(itemRows);
+    if (itemsErr) throw new Error(itemsErr.message);
+  }
 
   await logAuditEntry({
     org_id: orgId,
@@ -853,7 +1011,8 @@ router.post(
     }
 
     // Concurrency guard: atomically transition draft/failed (or stale executing lease) -> 'executing'
-    // BEFORE creating business records. Never mark 'executed' until execution_result is durably saved.
+    // BEFORE creating business records, fenced by a unique execution_token.
+    const executionToken = crypto.randomUUID();
     let claimQuery = supabaseAdmin
       .from('ai_action_proposals')
       .update({
@@ -864,6 +1023,7 @@ router.post(
         executed_by: req.user?.id || null,
         execution_started_at: nowIso,
         execution_error: null,
+        execution_token: executionToken,
         updated_at: nowIso,
       })
       .eq('id', proposal.id)
@@ -915,6 +1075,7 @@ router.post(
         validatedData: validated.data,
         source: 'ai_proposal',
         sourceId: proposal.id,
+        recoverExisting: isStaleRecovery,
       });
     } catch (execErr: any) {
       const failureMsg = execErr?.message || 'Failed to execute proposal';
@@ -926,12 +1087,14 @@ router.post(
           executed_at: null,
           executed_by: null,
           execution_started_at: null,
+          execution_token: null,
           execution_error: failureMsg,
           updated_at: new Date().toISOString(),
         })
         .eq('id', proposal.id)
         .eq('org_id', orgId)
-        .eq('status', 'executing');
+        .eq('status', 'executing')
+        .eq('execution_token', executionToken);
       return apiError(res, 500, 'PROPOSAL_EXECUTION_FAILED', failureMsg);
     }
 
@@ -948,11 +1111,34 @@ router.post(
       .eq('id', proposal.id)
       .eq('org_id', orgId)
       .eq('status', 'executing')
+      .eq('execution_token', executionToken)
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (finalizeErr || !finalized) {
-      // Single retry for transient persistence failure after business record creation
+      // Check whether another recovery worker already took over / finalized before retrying
+      const { data: currentBeforeRetry } = await supabaseAdmin
+        .from('ai_action_proposals')
+        .select('*')
+        .eq('id', proposal.id)
+        .eq('org_id', orgId)
+        .maybeSingle();
+
+      if (currentBeforeRetry?.status === 'executed' && hasDurableExecutionResult(currentBeforeRetry)) {
+        return res.json({
+          executed: true,
+          idempotentReplay: true,
+          status: 'executed',
+          proposal: currentBeforeRetry,
+          result: currentBeforeRetry.execution_result,
+        });
+      }
+
+      if (currentBeforeRetry && currentBeforeRetry.execution_token && currentBeforeRetry.execution_token !== executionToken) {
+        return apiError(res, 409, 'PROPOSAL_CONFLICT', 'Proposal execution was superseded by a newer recovery attempt');
+      }
+
+      // Single retry for transient persistence failure while we still hold execution_token
       const retry = await supabaseAdmin
         .from('ai_action_proposals')
         .update({
@@ -965,10 +1151,47 @@ router.post(
         .eq('id', proposal.id)
         .eq('org_id', orgId)
         .eq('status', 'executing')
+        .eq('execution_token', executionToken)
         .select('*')
-        .single();
+        .maybeSingle();
       finalized = retry.data;
       finalizeErr = retry.error;
+    }
+
+    if (finalizeErr || !finalized) {
+      const { data: latestAfterFinalize } = await supabaseAdmin
+        .from('ai_action_proposals')
+        .select('*')
+        .eq('id', proposal.id)
+        .eq('org_id', orgId)
+        .maybeSingle();
+      if (latestAfterFinalize?.status === 'executed' && hasDurableExecutionResult(latestAfterFinalize)) {
+        return res.json({
+          executed: true,
+          idempotentReplay: true,
+          status: 'executed',
+          proposal: latestAfterFinalize,
+          result: latestAfterFinalize.execution_result,
+        });
+      }
+      if (latestAfterFinalize && latestAfterFinalize.execution_token && latestAfterFinalize.execution_token !== executionToken) {
+        return apiError(res, 409, 'PROPOSAL_CONFLICT', 'Proposal execution was superseded by a newer recovery attempt');
+      }
+      await logAuditEntry({
+        org_id: orgId,
+        user_id: req.user?.id || '00000000-0000-0000-0000-000000000000',
+        action: 'UPDATE',
+        entity: 'ai_action_proposal',
+        entity_id: proposal.id,
+        metadata: { executionResult, recoveredStaleExecution: isStaleRecovery, finalizeError: finalizeErr?.message || 'finalization returned no row' },
+      });
+      return apiError(
+        res,
+        500,
+        'PROPOSAL_FINALIZATION_FAILED',
+        'Business record was created, but finalizing the proposal state failed. Retry will recover idempotently without duplicate records.',
+        { executionResult },
+      );
     }
 
     await logAuditEntry({
@@ -977,18 +1200,8 @@ router.post(
       action: 'UPDATE',
       entity: 'ai_action_proposal',
       entity_id: proposal.id,
-      metadata: { executionResult, recoveredStaleExecution: isStaleRecovery, finalizeError: finalizeErr?.message || null },
+      metadata: { executionResult, recoveredStaleExecution: isStaleRecovery },
     });
-
-    if (finalizeErr || !finalized) {
-      return apiError(
-        res,
-        500,
-        'PROPOSAL_FINALIZATION_FAILED',
-        'Business record was created, but finalizing the proposal state failed. Do not re-run without checking created records.',
-        { executionResult },
-      );
-    }
 
     return res.json({
       executed: true,

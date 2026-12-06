@@ -48,6 +48,8 @@ vi.mock('../lib/secretVault', () => ({
 
 import aiRouter from '../routes/ai';
 import analyticsRouter from '../routes/analytics';
+import reportsRouter from '../routes/reports';
+import installmentsRouter from '../routes/installments';
 import { runAuthorizedReadOnlyTools } from '../lib/aiToolRegistry';
 
 function createPaymentsQueryChain(rows: any[], eqCalls: Array<[string, any]>) {
@@ -261,6 +263,104 @@ describe('Revenue Copilot authorization & multi-currency financial integrity', (
       expect(filtered.body.totalAmount).toBe(150.25);
       expect(filtered.body.breakdown.succeeded.total).toBe(100.25);
       expect(filtered.body.breakdown.pending.total).toBe(50);
+    });
+
+    it('/api/reports/export/transactions.csv and reservations.csv filter accurately by ?currency=', async () => {
+      const txRows = [
+        { id: 'tx-1', amount: 150, currency: 'BAM', type: 'payment', note: 'BAM row', occurred_at: '2026-02-10T10:00:00Z', created_at: '2026-02-10T10:00:00Z' },
+        { id: 'tx-2', amount: 250, currency: 'EUR', type: 'payment', note: 'EUR row', occurred_at: '2026-02-11T10:00:00Z', created_at: '2026-02-11T10:00:00Z' },
+      ];
+      const resRows = [
+        { id: 'res-1', customer_name: 'Amina', customer_phone: '111', party_size: 2, reservation_at: '2026-02-10T10:00:00Z', status: 'confirmed', total_amount: 900, currency: 'BAM', created_at: '2026-02-10T10:00:00Z' },
+        { id: 'res-2', customer_name: 'Marko', customer_phone: '222', party_size: 1, reservation_at: '2026-02-11T10:00:00Z', status: 'confirmed', total_amount: 500, currency: 'EUR', created_at: '2026-02-11T10:00:00Z' },
+      ];
+
+      mockFrom.mockImplementation((table: string) => {
+        const rows = table === 'transactions' ? txRows : resRows;
+        const chain: any = {
+          select: vi.fn(() => chain),
+          eq: vi.fn(() => chain),
+          gte: vi.fn(() => chain),
+          lte: vi.fn(() => chain),
+          order: vi.fn(() => chain),
+          then: (resolve: any, reject?: any) => Promise.resolve({ data: rows, error: null }).then(resolve, reject),
+        };
+        return chain;
+      });
+
+      const app = express();
+      app.use('/api', reportsRouter);
+      currentRole = 'manager';
+
+      const txCsv = await request(app).get('/api/reports/export/transactions.csv?currency=EUR');
+      expect(txCsv.status).toBe(200);
+      expect(txCsv.text).toContain('tx-2');
+      expect(txCsv.text).not.toContain('tx-1');
+
+      const resCsv = await request(app).get('/api/reports/export/reservations.csv?currency=EUR');
+      expect(resCsv.status).toBe(200);
+      expect(resCsv.text).toContain('res-2');
+      expect(resCsv.text).not.toContain('res-1');
+    });
+
+    it('/api/reservations/:id/installments computes cent-accurate totals and refuses silent cross-currency summation', async () => {
+      const reservationRow = {
+        id: 'res-inst-1',
+        total_amount: 1000,
+        paid_amount: 333.33,
+        balance_due: 666.67,
+        currency: 'EUR',
+        assigned_to: 'user-1',
+      };
+      let installmentRows: any[] = [
+        { id: 'p-1', installment_number: 1, amount: 333.33, currency: 'EUR', status: 'succeeded', payment_date: '2026-02-01', due_date: '2026-02-01', remaining_after: 666.67, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'p-2', installment_number: 2, amount: 333.33, currency: 'EUR', status: 'pending', payment_date: null, due_date: '2099-03-01', remaining_after: 333.34, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'p-3', installment_number: 3, amount: 333.34, currency: 'EUR', status: 'pending', payment_date: null, due_date: '2099-04-01', remaining_after: 0, created_at: '2026-01-01T00:00:00Z' },
+      ];
+
+      mockFrom.mockImplementation((table: string) => {
+        const chain: any = {
+          select: vi.fn(() => chain),
+          eq: vi.fn(() => chain),
+          not: vi.fn(() => chain),
+          order: vi.fn(() => chain),
+          single: vi.fn(async () => ({ data: reservationRow, error: null })),
+          then: (resolve: any, reject?: any) =>
+            Promise.resolve({ data: table === 'payments' ? installmentRows : [reservationRow], error: null }).then(resolve, reject),
+        };
+        return chain;
+      });
+
+      const app = express();
+      app.use('/api', installmentsRouter);
+      currentRole = 'agent';
+
+      const singleCur = await request(app).get('/api/reservations/res-inst-1/installments');
+      expect(singleCur.status).toBe(200);
+      expect(singleCur.body.summary).toMatchObject({
+        multiCurrency: false,
+        availableCurrencies: ['EUR'],
+        totalScheduled: 1000,
+        paidScheduled: 333.33,
+        outstandingScheduled: 666.67,
+        overdueCount: 0,
+      });
+
+      installmentRows = [
+        { id: 'p-1', installment_number: 1, amount: 500, currency: 'BAM', status: 'succeeded', payment_date: '2026-02-01', due_date: '2026-02-01', remaining_after: 500, created_at: '2026-01-01T00:00:00Z' },
+        { id: 'p-2', installment_number: 2, amount: 250, currency: 'EUR', status: 'pending', payment_date: null, due_date: '2099-03-01', remaining_after: 0, created_at: '2026-01-01T00:00:00Z' },
+      ];
+
+      const mixedCur = await request(app).get('/api/reservations/res-inst-1/installments');
+      expect(mixedCur.status).toBe(200);
+      expect(mixedCur.body.summary.multiCurrency).toBe(true);
+      expect(mixedCur.body.summary.totalScheduled).toBeNull();
+      expect(mixedCur.body.summary.paidScheduled).toBeNull();
+      expect(mixedCur.body.summary.outstandingScheduled).toBeNull();
+      expect(mixedCur.body.summary.byCurrency).toEqual([
+        { currency: 'BAM', totalScheduled: 500, paidScheduled: 500, outstandingScheduled: 0 },
+        { currency: 'EUR', totalScheduled: 250, paidScheduled: 0, outstandingScheduled: 250 },
+      ]);
     });
   });
 });
