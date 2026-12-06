@@ -140,10 +140,10 @@ for (const lang of ['bs', 'en'] as const) {
         await page.getByTestId('toggle-lang').click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
 
-        // 4) Integrations: localized cards, Copilot, eTurista & modal
+        // 4) Integrations: localized cards, eTurista & responsive layout
         await page.goto('/e2e/finance-forms/admin-configuration-locale.html?page=integrations');
         await expect(page.getByRole('heading', { name: t.integrations.pageTitle })).toBeVisible();
-        await expect(page.getByRole('heading', { level: 3, name: t.integrations.cards.eTuristaTitle })).toBeVisible();
+        await expect(page.getByRole('heading', { level: 2, name: t.integrations.eTurista.title })).toBeVisible();
         await expect(page.getByText(t.integrations.eTurista.statusSuccess, { exact: true })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
 
