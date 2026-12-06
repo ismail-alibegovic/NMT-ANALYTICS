@@ -750,6 +750,25 @@ export async function executeValidatedActionRecord(params: {
   return { entityType: 'quotation', entityId: quo.id, route: `/quotations/${quo.id}`, record: quo };
 }
 
+export const PROPOSAL_EXECUTION_LEASE_MS = 60_000;
+
+function hasDurableExecutionResult(proposal: any): boolean {
+  return Boolean(
+    proposal?.execution_result &&
+      typeof proposal.execution_result === 'object' &&
+      !Array.isArray(proposal.execution_result) &&
+      Object.keys(proposal.execution_result).length > 0,
+  );
+}
+
+function isProposalExecutionStale(proposal: any, nowMs: number = Date.now()): boolean {
+  const startedAtRaw = proposal?.execution_started_at || proposal?.executed_at || proposal?.updated_at;
+  if (!startedAtRaw) return true;
+  const startedMs = new Date(startedAtRaw).getTime();
+  if (!Number.isFinite(startedMs)) return true;
+  return nowMs - startedMs >= PROPOSAL_EXECUTION_LEASE_MS;
+}
+
 router.post(
   '/ai/proposals/:id/confirm',
   authenticateToken,
@@ -775,15 +794,47 @@ router.post(
       return apiError(res, 403, 'INSUFFICIENT_PERMISSIONS', `Executing ${proposal.action_type} requires higher role privileges`);
     }
     if (proposal.status === 'rejected') return apiError(res, 409, 'PROPOSAL_REJECTED', 'Rejected proposal cannot be executed');
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
     if (proposal.status === 'executed') {
-      return res.json({
-        executed: true,
-        idempotentReplay: true,
-        proposal,
-        result: proposal.execution_result,
-      });
+      if (hasDurableExecutionResult(proposal)) {
+        return res.json({
+          executed: true,
+          idempotentReplay: true,
+          status: 'executed',
+          proposal,
+          result: proposal.execution_result,
+        });
+      }
+      // Guard against legacy/interrupted rows marked executed without a persisted execution_result
+      if (!isProposalExecutionStale(proposal, nowMs)) {
+        return apiError(
+          res,
+          409,
+          'PROPOSAL_EXECUTION_IN_PROGRESS',
+          'This AI proposal is currently being executed. Please wait a moment and check its status.',
+          { status: 'executing', retryAfterMs: 1500, proposalId: proposal.id },
+        );
+      }
     }
-    if (proposal.expires_at && new Date(proposal.expires_at).getTime() < Date.now()) {
+
+    if (proposal.status === 'executing' && !isProposalExecutionStale(proposal, nowMs)) {
+      return apiError(
+        res,
+        409,
+        'PROPOSAL_EXECUTION_IN_PROGRESS',
+        'This AI proposal is currently being executed. Please wait a moment and check its status.',
+        { status: 'executing', retryAfterMs: 1500, proposalId: proposal.id },
+      );
+    }
+
+    const isStaleRecovery =
+      (proposal.status === 'executing' || (proposal.status === 'executed' && !hasDurableExecutionResult(proposal))) &&
+      isProposalExecutionStale(proposal, nowMs);
+
+    if (!isStaleRecovery && proposal.expires_at && new Date(proposal.expires_at).getTime() < nowMs) {
       return apiError(res, 410, 'PROPOSAL_EXPIRED', 'This AI proposal has expired. Please generate a fresh draft.');
     }
 
@@ -801,23 +852,29 @@ router.post(
       );
     }
 
-    // Concurrency guard: atomically claim the draft row before creating business records
-    const { data: claimed, error: claimErr } = await supabaseAdmin
+    // Concurrency guard: atomically transition draft/failed (or stale executing lease) -> 'executing'
+    // BEFORE creating business records. Never mark 'executed' until execution_result is durably saved.
+    let claimQuery = supabaseAdmin
       .from('ai_action_proposals')
       .update({
-        status: 'executed',
+        status: 'executing',
         edited_payload: editedPayload ? normalizedPayload : proposal.edited_payload || null,
         idempotency_key: idempotencyKey,
         payload_hash: computePayloadHash(validated.data),
         executed_by: req.user?.id || null,
-        executed_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
+        execution_started_at: nowIso,
+        execution_error: null,
+        updated_at: nowIso,
       })
       .eq('id', proposal.id)
       .eq('org_id', orgId)
-      .eq('status', 'draft')
-      .select('*')
-      .maybeSingle();
+      .eq('status', proposal.status);
+
+    if (isStaleRecovery && proposal.updated_at) {
+      claimQuery = claimQuery.eq('updated_at', proposal.updated_at);
+    }
+
+    const { data: claimed, error: claimErr } = await claimQuery.select('*').maybeSingle();
 
     if (claimErr) return handleSupabaseError(res, claimErr, 'Failed to claim proposal for execution');
     if (!claimed) {
@@ -827,8 +884,23 @@ router.post(
         .eq('id', proposal.id)
         .eq('org_id', orgId)
         .single();
-      if (latest?.status === 'executed') {
-        return res.json({ executed: true, idempotentReplay: true, proposal: latest, result: latest.execution_result });
+      if (latest?.status === 'executed' && hasDurableExecutionResult(latest)) {
+        return res.json({
+          executed: true,
+          idempotentReplay: true,
+          status: 'executed',
+          proposal: latest,
+          result: latest.execution_result,
+        });
+      }
+      if (latest?.status === 'executing' || (latest?.status === 'executed' && !hasDurableExecutionResult(latest))) {
+        return apiError(
+          res,
+          409,
+          'PROPOSAL_EXECUTION_IN_PROGRESS',
+          'This AI proposal is currently being executed. Please wait a moment and check its status.',
+          { status: 'executing', retryAfterMs: 1500, proposalId: proposal.id },
+        );
       }
       return apiError(res, 409, 'PROPOSAL_CONFLICT', 'Proposal state changed concurrently');
     }
@@ -845,21 +917,59 @@ router.post(
         sourceId: proposal.id,
       });
     } catch (execErr: any) {
+      const failureMsg = execErr?.message || 'Failed to execute proposal';
       await supabaseAdmin
         .from('ai_action_proposals')
-        .update({ status: 'draft', idempotency_key: null, executed_at: null, executed_by: null })
+        .update({
+          status: 'draft',
+          idempotency_key: null,
+          executed_at: null,
+          executed_by: null,
+          execution_started_at: null,
+          execution_error: failureMsg,
+          updated_at: new Date().toISOString(),
+        })
         .eq('id', proposal.id)
-        .eq('org_id', orgId);
-      return apiError(res, 500, 'PROPOSAL_EXECUTION_FAILED', execErr?.message || 'Failed to execute proposal');
+        .eq('org_id', orgId)
+        .eq('status', 'executing');
+      return apiError(res, 500, 'PROPOSAL_EXECUTION_FAILED', failureMsg);
     }
 
-    const { data: finalized } = await supabaseAdmin
+    const finalizedAt = new Date().toISOString();
+    let { data: finalized, error: finalizeErr } = await supabaseAdmin
       .from('ai_action_proposals')
-      .update({ execution_result: executionResult, updated_at: new Date().toISOString() })
+      .update({
+        status: 'executed',
+        execution_result: executionResult,
+        executed_at: finalizedAt,
+        execution_error: null,
+        updated_at: finalizedAt,
+      })
       .eq('id', proposal.id)
       .eq('org_id', orgId)
+      .eq('status', 'executing')
       .select('*')
       .single();
+
+    if (finalizeErr || !finalized) {
+      // Single retry for transient persistence failure after business record creation
+      const retry = await supabaseAdmin
+        .from('ai_action_proposals')
+        .update({
+          status: 'executed',
+          execution_result: executionResult,
+          executed_at: finalizedAt,
+          execution_error: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', proposal.id)
+        .eq('org_id', orgId)
+        .eq('status', 'executing')
+        .select('*')
+        .single();
+      finalized = retry.data;
+      finalizeErr = retry.error;
+    }
 
     await logAuditEntry({
       org_id: orgId,
@@ -867,13 +977,24 @@ router.post(
       action: 'UPDATE',
       entity: 'ai_action_proposal',
       entity_id: proposal.id,
-      metadata: { executionResult },
+      metadata: { executionResult, recoveredStaleExecution: isStaleRecovery, finalizeError: finalizeErr?.message || null },
     });
+
+    if (finalizeErr || !finalized) {
+      return apiError(
+        res,
+        500,
+        'PROPOSAL_FINALIZATION_FAILED',
+        'Business record was created, but finalizing the proposal state failed. Do not re-run without checking created records.',
+        { executionResult },
+      );
+    }
 
     return res.json({
       executed: true,
       idempotentReplay: false,
-      proposal: finalized || claimed,
+      status: 'executed',
+      proposal: finalized,
       result: executionResult,
     });
   },

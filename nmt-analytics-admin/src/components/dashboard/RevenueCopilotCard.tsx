@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import Button from '../ui/button/Button';
 import { analyzeRevenueDrop, type RevenueAnalysisResponse } from '../../api/ai';
+import { useApp } from '../../context/AppContext';
 import { useToast } from '../../context/ToastContext';
 import { useT } from '../../lib/i18n/context';
+import { hasAccess } from '../../types/roles';
 import { formatCurrency } from '../../utils/business';
 
 interface RevenueCopilotCardProps {
@@ -10,6 +12,7 @@ interface RevenueCopilotCardProps {
 }
 
 export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps) {
+  const { userContext } = useApp();
   const { t, lang } = useT();
   const locale = lang === 'en' ? 'en-US' : 'bs-BA';
   const { success, error: toastError } = useToast();
@@ -17,6 +20,10 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
   const [dateTo, setDateTo] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisData, setAnalysisData] = useState<RevenueAnalysisResponse | null>(null);
+
+  if (!hasAccess('manager', userContext?.role)) {
+    return null;
+  }
 
   const c = t.integrations.copilot;
   const severityMap = (c.severity || {}) as Record<string, string>;
@@ -26,7 +33,7 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
     setAnalyzing(true);
     setAnalysisData(null);
     try {
-      const data = await analyzeRevenueDrop(dateFrom, dateTo);
+      const data = await analyzeRevenueDrop(dateFrom, dateTo, currency || undefined);
       setAnalysisData(data);
       success(c.analysisComplete);
     } catch {
@@ -34,6 +41,14 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
     } finally {
       setAnalyzing(false);
     }
+  };
+
+  const activeCurrency = analysisData?.currency || currency;
+  const formatSafeMoney = (value: number | null | undefined) => {
+    if (value === null || value === undefined || analysisData?.multiCurrency || !activeCurrency) {
+      return t.reports.selectCurrency;
+    }
+    return formatCurrency(value, activeCurrency, locale);
   };
 
   return (
@@ -99,18 +114,20 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
                   {c.revenue}
                 </span>
                 <div className="mt-1 text-lg font-bold text-gray-900 dark:text-white">
-                  {formatCurrency(analysisData.metrics.revenue_current, currency, locale)}
+                  {formatSafeMoney(analysisData.metrics.revenue_current)}
                 </div>
-                <div
-                  className={`mt-1 text-xs ${
-                    analysisData.metrics.revenue_change_pct >= 0
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-rose-600 dark:text-rose-400'
-                  }`}
-                >
-                  {analysisData.metrics.revenue_change_pct > 0 ? '+' : ''}
-                  {analysisData.metrics.revenue_change_pct}% {c.vsPreviousPeriod}
-                </div>
+                {analysisData.metrics.revenue_change_pct !== null && (
+                  <div
+                    className={`mt-1 text-xs ${
+                      analysisData.metrics.revenue_change_pct >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {analysisData.metrics.revenue_change_pct > 0 ? '+' : ''}
+                    {analysisData.metrics.revenue_change_pct}% {c.vsPreviousPeriod}
+                  </div>
+                )}
               </div>
               <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -128,10 +145,10 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
                   {c.avgPayment}
                 </span>
                 <div className="mt-1 text-lg font-bold text-gray-900 dark:text-white">
-                  {formatCurrency(analysisData.metrics.avg_payment_current, currency, locale)}
+                  {formatSafeMoney(analysisData.metrics.avg_payment_current)}
                 </div>
                 <div className="mt-1 text-xs text-gray-400">
-                  {c.vsLabel} {formatCurrency(analysisData.metrics.avg_payment_previous, currency, locale)}
+                  {c.vsLabel} {formatSafeMoney(analysisData.metrics.avg_payment_previous)}
                 </div>
               </div>
               <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">

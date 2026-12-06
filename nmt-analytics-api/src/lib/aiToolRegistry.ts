@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { supabaseAdmin } from './supabase';
+import { hasAccess } from '../types/roles';
 
 export interface TypedBusinessTool<TInput = any> {
   name: string;
@@ -114,7 +115,7 @@ export const BUSINESS_TOOL_REGISTRY: TypedBusinessTool[] = [
     requiresConfirmation: false,
     inputSchema: z.object({ limit: z.number().int().min(1).max(50).default(15) }),
     execute: async (orgId, role, args) => {
-      if (!MANAGER_ROLES.has((role || '').toLowerCase())) return { error: 'INSUFFICIENT_ROLE_FOR_FINANCIAL_DATA' };
+      if (!hasAccess('manager', role)) return { error: 'INSUFFICIENT_ROLE_FOR_FINANCIAL_DATA' };
       const { data } = await supabaseAdmin
         .from('reservations')
         .select('id, customer_name, total_amount, paid_amount, balance_due, currency, status, departures(depart_at, packages(name))')
@@ -151,7 +152,7 @@ export const BUSINESS_TOOL_REGISTRY: TypedBusinessTool[] = [
     requiresConfirmation: false,
     inputSchema: z.object({}),
     execute: async (orgId, role) => {
-      if (!MANAGER_ROLES.has((role || '').toLowerCase())) return { error: 'INSUFFICIENT_ROLE_FOR_FINANCIAL_DATA' };
+      if (!hasAccess('manager', role)) return { error: 'INSUFFICIENT_ROLE_FOR_FINANCIAL_DATA' };
       const [{ data: payRows }, { data: supRows }] = await Promise.all([
         supabaseAdmin
           .from('payments')
@@ -287,11 +288,10 @@ export const BUSINESS_TOOL_REGISTRY: TypedBusinessTool[] = [
 
 export async function runAuthorizedReadOnlyTools(orgId: string, role: string): Promise<Record<string, any>> {
   const results: Record<string, any> = {};
-  const isManagerPlus = MANAGER_ROLES.has((role || '').toLowerCase());
   await Promise.all(
     BUSINESS_TOOL_REGISTRY.map(async (tool) => {
       if (tool.category !== 'read_only') return;
-      if (tool.minRole === 'manager' && !isManagerPlus) return;
+      if (!hasAccess(tool.minRole, role)) return;
       try {
         results[tool.name] = await tool.execute(orgId, role, {});
       } catch {

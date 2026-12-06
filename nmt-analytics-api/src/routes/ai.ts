@@ -16,6 +16,7 @@ import { resolveAuthorizedPageContext, buildVerifiedRichCards, type AiRichCard, 
 import { AiProposalError, generateAndSaveProposalDraft, updatePendingProposalDraft } from './aiActions';
 import { createWorkflow, WorkflowError } from '../lib/workflowEngine';
 import { WORKFLOW_TEMPLATES, type WorkflowTemplateKey } from '../lib/workflowTemplates';
+import { normalizeCurrency, toMoneyCents, fromMoneyCents } from '../lib/currency';
 import { z } from 'zod';
 
 const router = Router();
@@ -24,6 +25,7 @@ const MANAGER_ROLES = new Set(['manager', 'director', 'super_admin']);
 const QuerySchema = z.object({
     from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid format YYYY-MM-DD"),
     to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid format YYYY-MM-DD"),
+    currency: z.string().trim().min(3).max(3).optional(),
 });
 
 type Metrics = {
@@ -36,10 +38,131 @@ type Metrics = {
     succeeded_count: number;
 };
 
-async function getMetricsForPeriod(orgId: string, from: Date, to: Date): Promise<Metrics> {
+type PaymentPeriodRow = {
+    amount: number | string | null;
+    status: string | null;
+    currency?: string | null;
+};
+
+function computeMetricsFromRows(payments: PaymentPeriodRow[]): Metrics {
+    let revenueCents = 0;
+    let payment_count = 0;
+    let failed_count = 0;
+    let pending_count = 0;
+    let refunded_count = 0;
+    let succeeded_count = 0;
+
+    for (const p of payments) {
+        payment_count++;
+        switch (p.status) {
+            case 'succeeded':
+                succeeded_count++;
+                revenueCents += toMoneyCents(p.amount);
+                break;
+            case 'failed':
+            case 'cancelled':
+                failed_count++;
+                break;
+            case 'pending':
+                pending_count++;
+                break;
+            case 'refunded':
+                refunded_count++;
+                break;
+        }
+    }
+
+    const revenue = fromMoneyCents(revenueCents);
+    const avg_payment = succeeded_count > 0
+        ? fromMoneyCents(Math.round(revenueCents / succeeded_count))
+        : 0;
+
+    return {
+        revenue,
+        payment_count,
+        avg_payment,
+        failed_count,
+        pending_count,
+        refunded_count,
+        succeeded_count,
+    };
+}
+
+function buildRevenueSignals(
+    currentMetrics: Metrics,
+    prevMetrics: Metrics,
+    currency: string | null,
+    includeMonetarySignals: boolean,
+): Array<{ key: string; title: string; severity: 'low' | 'medium' | 'high'; explanation: string; evidence: Record<string, unknown> }> {
+    const signals: Array<{ key: string; title: string; severity: 'low' | 'medium' | 'high'; explanation: string; evidence: Record<string, unknown> }> = [];
+    const currencySuffix = currency ? ` (${currency})` : '';
+
+    if (includeMonetarySignals) {
+        const revenueChangeCents = toMoneyCents(currentMetrics.revenue) - toMoneyCents(prevMetrics.revenue);
+        const revenueChangePct = prevMetrics.revenue !== 0
+            ? (revenueChangeCents / toMoneyCents(prevMetrics.revenue)) * 100
+            : (currentMetrics.revenue > 0 ? 100 : 0);
+
+        if (revenueChangeCents < 0) {
+            signals.push({
+                key: 'revenue_drop',
+                title: `Revenue Drop${currencySuffix}`,
+                severity: Math.abs(revenueChangePct) > 20 ? 'high' : 'medium',
+                explanation: `Revenue${currencySuffix} is down by ${Math.abs(revenueChangePct).toFixed(1)}% compared to the previous period.`,
+                evidence: { current: currentMetrics.revenue, previous: prevMetrics.revenue, currency }
+            });
+        }
+    }
+
+    if (currentMetrics.succeeded_count < prevMetrics.succeeded_count) {
+        const drop = prevMetrics.succeeded_count - currentMetrics.succeeded_count;
+        signals.push({
+            key: 'fewer_payments',
+            title: 'Fewer Successful Payments',
+            severity: drop > 10 ? 'high' : 'medium',
+            explanation: `You have ${drop} fewer successful payments than the previous period.`,
+            evidence: { current: currentMetrics.succeeded_count, previous: prevMetrics.succeeded_count, ...(currency ? { currency } : {}) }
+        });
+    }
+
+    if (currentMetrics.failed_count > prevMetrics.failed_count) {
+        const increase = currentMetrics.failed_count - prevMetrics.failed_count;
+        signals.push({
+            key: 'failed_spike',
+            title: 'Failed Payments Spike',
+            severity: 'high',
+            explanation: `Failed payments increased by ${increase}. Check for gateway issues.`,
+            evidence: { current: currentMetrics.failed_count, previous: prevMetrics.failed_count, ...(currency ? { currency } : {}) }
+        });
+    }
+
+    if (currentMetrics.refunded_count > prevMetrics.refunded_count) {
+        signals.push({
+            key: 'refund_spike',
+            title: 'Refund Spike',
+            severity: 'medium',
+            explanation: `Refunds increased, impacting net revenue.`,
+            evidence: { current: currentMetrics.refunded_count, previous: prevMetrics.refunded_count, ...(currency ? { currency } : {}) }
+        });
+    }
+
+    if (includeMonetarySignals && currentMetrics.avg_payment < prevMetrics.avg_payment && currentMetrics.succeeded_count > 0) {
+        signals.push({
+            key: 'lower_aov',
+            title: `Lower Average Payment${currencySuffix}`,
+            severity: 'low',
+            explanation: `Average payment amount${currencySuffix} dropped from ${prevMetrics.avg_payment} to ${currentMetrics.avg_payment}.`,
+            evidence: { current: currentMetrics.avg_payment, previous: prevMetrics.avg_payment, currency }
+        });
+    }
+
+    return signals;
+}
+
+async function fetchPaymentsForPeriod(orgId: string, from: Date, to: Date): Promise<PaymentPeriodRow[]> {
     const { data: payments, error } = await supabaseAdmin
         .from('payments')
-        .select('amount, status')
+        .select('amount, status, currency')
         .eq('org_id', orgId)
         .gte('created_at', from.toISOString())
         .lte('created_at', to.toISOString());
@@ -49,48 +172,7 @@ async function getMetricsForPeriod(orgId: string, from: Date, to: Date): Promise
         throw error;
     }
 
-    const initial: Metrics = {
-        revenue: 0,
-        payment_count: 0,
-        avg_payment: 0,
-        failed_count: 0,
-        pending_count: 0,
-        refunded_count: 0,
-        succeeded_count: 0
-    };
-
-    if (!payments || payments.length === 0) return initial;
-
-    const metrics = payments.reduce((acc, p) => {
-        acc.payment_count++;
-
-        switch (p.status) {
-            case 'succeeded':
-                acc.succeeded_count++;
-                acc.revenue += Number(p.amount) || 0;
-                break;
-            case 'failed':
-            case 'cancelled':
-                acc.failed_count++;
-                break;
-            case 'pending':
-                acc.pending_count++;
-                break;
-            case 'refunded':
-                acc.refunded_count++;
-                break;
-        }
-        return acc;
-    }, initial);
-
-    metrics.avg_payment = metrics.succeeded_count > 0
-        ? metrics.revenue / metrics.succeeded_count
-        : 0;
-
-    metrics.revenue = Number(metrics.revenue.toFixed(2));
-    metrics.avg_payment = Number(metrics.avg_payment.toFixed(2));
-
-    return metrics;
+    return (payments || []) as PaymentPeriodRow[];
 }
 
 router.get('/ai/revenue-down', authenticateToken, requireOrgContext, requireMinimumRole('manager'), requireModule('analytics'), async (req: Request, res: Response) => {
@@ -102,7 +184,8 @@ router.get('/ai/revenue-down', authenticateToken, requireOrgContext, requireMini
         }
 
         const orgId = req.orgId!;
-        const { from, to } = validation.data;
+        const { from, to, currency: rawCurrency } = validation.data;
+        const selectedCurrency = rawCurrency ? normalizeCurrency(rawCurrency) : null;
 
         const currentFrom = new Date(`${from}T00:00:00.000Z`);
         const currentTo = new Date(`${to}T23:59:59.999Z`);
@@ -112,81 +195,81 @@ router.get('/ai/revenue-down', authenticateToken, requireOrgContext, requireMini
         const previousFrom = new Date(prevFromMs);
         const previousTo = new Date(prevToMs);
 
-        const [currentMetrics, prevMetrics] = await Promise.all([
-            getMetricsForPeriod(orgId, currentFrom, currentTo),
-            getMetricsForPeriod(orgId, previousFrom, previousTo)
+        const [currentAllRows, prevAllRows] = await Promise.all([
+            fetchPaymentsForPeriod(orgId, currentFrom, currentTo),
+            fetchPaymentsForPeriod(orgId, previousFrom, previousTo)
         ]);
 
-        const revenueChange = currentMetrics.revenue - prevMetrics.revenue;
+        const availableCurrencies = Array.from(
+            new Set(
+                [...currentAllRows, ...prevAllRows].map((row) => normalizeCurrency(row.currency))
+            )
+        ).sort();
+
+        const multiCurrency = !selectedCurrency && availableCurrencies.length > 1;
+        const effectiveCurrency = selectedCurrency || (availableCurrencies.length === 1 ? availableCurrencies[0] : null);
+
+        const currentRows = selectedCurrency
+            ? currentAllRows.filter((row) => normalizeCurrency(row.currency) === selectedCurrency)
+            : currentAllRows;
+        const prevRows = selectedCurrency
+            ? prevAllRows.filter((row) => normalizeCurrency(row.currency) === selectedCurrency)
+            : prevAllRows;
+
+        const currentMetrics = computeMetricsFromRows(currentRows);
+        const prevMetrics = computeMetricsFromRows(prevRows);
+
+        const currenciesToBreakDown = selectedCurrency ? [selectedCurrency] : availableCurrencies;
+        const byCurrency = currenciesToBreakDown.map((cur) => {
+            const curCurrent = computeMetricsFromRows(currentAllRows.filter((r) => normalizeCurrency(r.currency) === cur));
+            const curPrev = computeMetricsFromRows(prevAllRows.filter((r) => normalizeCurrency(r.currency) === cur));
+            const curChangeCents = toMoneyCents(curCurrent.revenue) - toMoneyCents(curPrev.revenue);
+            const curChangePct = curPrev.revenue !== 0
+                ? (curChangeCents / toMoneyCents(curPrev.revenue)) * 100
+                : (curCurrent.revenue > 0 ? 100 : 0);
+            return {
+                currency: cur,
+                metrics: {
+                    revenue_current: curCurrent.revenue,
+                    revenue_previous: curPrev.revenue,
+                    revenue_change_pct: Number(curChangePct.toFixed(1)),
+                    payment_count_current: curCurrent.payment_count,
+                    payment_count_previous: curPrev.payment_count,
+                    avg_payment_current: curCurrent.avg_payment,
+                    avg_payment_previous: curPrev.avg_payment,
+                    failed_count_current: curCurrent.failed_count,
+                    failed_count_previous: curPrev.failed_count,
+                    pending_count_current: curCurrent.pending_count,
+                    pending_count_previous: curPrev.pending_count,
+                    refunded_count_current: curCurrent.refunded_count,
+                    refunded_count_previous: curPrev.refunded_count,
+                },
+                signals: buildRevenueSignals(curCurrent, curPrev, cur, true),
+            };
+        });
+
+        const revenueChangeCents = toMoneyCents(currentMetrics.revenue) - toMoneyCents(prevMetrics.revenue);
         const revenueChangePct = prevMetrics.revenue !== 0
-            ? (revenueChange / prevMetrics.revenue) * 100
+            ? (revenueChangeCents / toMoneyCents(prevMetrics.revenue)) * 100
             : (currentMetrics.revenue > 0 ? 100 : 0);
 
-        const signals: any[] = [];
-
-        if (revenueChange < 0) {
-            signals.push({
-                key: 'revenue_drop',
-                title: 'Revenue Drop',
-                severity: Math.abs(revenueChangePct) > 20 ? 'high' : 'medium',
-                explanation: `Revenue is down by ${Math.abs(revenueChangePct).toFixed(1)}% compared to the previous period.`,
-                evidence: { current: currentMetrics.revenue, previous: prevMetrics.revenue }
-            });
-        }
-
-        if (currentMetrics.succeeded_count < prevMetrics.succeeded_count) {
-            const drop = prevMetrics.succeeded_count - currentMetrics.succeeded_count;
-            signals.push({
-                key: 'fewer_payments',
-                title: 'Fewer Successful Payments',
-                severity: drop > 10 ? 'high' : 'medium',
-                explanation: `You have ${drop} fewer successful payments than the previous period.`,
-                evidence: { current: currentMetrics.succeeded_count, previous: prevMetrics.succeeded_count }
-            });
-        }
-
-        if (currentMetrics.failed_count > prevMetrics.failed_count) {
-            const increase = currentMetrics.failed_count - prevMetrics.failed_count;
-            signals.push({
-                key: 'failed_spike',
-                title: 'Failed Payments Spike',
-                severity: 'high',
-                explanation: `Failed payments increased by ${increase}. Check for gateway issues.`,
-                evidence: { current: currentMetrics.failed_count, previous: prevMetrics.failed_count }
-            });
-        }
-
-        if (currentMetrics.refunded_count > prevMetrics.refunded_count) {
-            signals.push({
-                key: 'refund_spike',
-                title: 'Refund Spike',
-                severity: 'medium',
-                explanation: `Refunds increased, impacting net revenue.`,
-                evidence: { current: currentMetrics.refunded_count, previous: prevMetrics.refunded_count }
-            });
-        }
-
-        if (currentMetrics.avg_payment < prevMetrics.avg_payment && currentMetrics.succeeded_count > 0) {
-            signals.push({
-                key: 'lower_aov',
-                title: 'Lower Average Payment',
-                severity: 'low',
-                explanation: `Average payment amount dropped from ${prevMetrics.avg_payment} to ${currentMetrics.avg_payment}.`,
-                evidence: { current: currentMetrics.avg_payment, previous: prevMetrics.avg_payment }
-            });
-        }
+        const signals = buildRevenueSignals(currentMetrics, prevMetrics, effectiveCurrency, !multiCurrency);
 
         return res.json({
             period: { from: currentFrom.toISOString(), to: currentTo.toISOString() },
             previous: { from: previousFrom.toISOString(), to: previousTo.toISOString() },
+            currency: effectiveCurrency,
+            multiCurrency,
+            availableCurrencies,
+            byCurrency,
             metrics: {
-                revenue_current: currentMetrics.revenue,
-                revenue_previous: prevMetrics.revenue,
-                revenue_change_pct: Number(revenueChangePct.toFixed(1)),
+                revenue_current: multiCurrency ? null : currentMetrics.revenue,
+                revenue_previous: multiCurrency ? null : prevMetrics.revenue,
+                revenue_change_pct: multiCurrency ? null : Number(revenueChangePct.toFixed(1)),
                 payment_count_current: currentMetrics.payment_count,
                 payment_count_previous: prevMetrics.payment_count,
-                avg_payment_current: currentMetrics.avg_payment,
-                avg_payment_previous: prevMetrics.avg_payment,
+                avg_payment_current: multiCurrency ? null : currentMetrics.avg_payment,
+                avg_payment_previous: multiCurrency ? null : prevMetrics.avg_payment,
                 failed_count_current: currentMetrics.failed_count,
                 failed_count_previous: prevMetrics.failed_count,
                 pending_count_current: currentMetrics.pending_count,
@@ -265,36 +348,43 @@ router.get('/ai/recommend-packages', authenticateToken, requireOrgContext, requi
 
         const { data: reservations } = await supabaseAdmin
             .from('reservations')
-            .select('party_size, departures!inner(package_id, packages!inner(id, name, destination, base_price))')
+            .select('party_size, currency, departures!inner(package_id, packages!inner(id, name, destination, base_price, currency))')
             .eq('org_id', orgId)
             .neq('status', 'cancelled')
             .gte('created_at', ninetyDaysAgo);
 
-        const pkgMap = new Map<string, { bookings: number; revenue: number }>();
+        const pkgMap = new Map<string, { id: string; currency: string; bookings: number; revenueCents: number }>();
+        const bookedPackageIds = new Set<string>();
         for (const r of (reservations || [])) {
             const pkg = (r as any).departures?.packages;
             if (!pkg?.id) continue;
-            const key = pkg.id;
-            const existing = pkgMap.get(key) || { bookings: 0, revenue: 0 };
-            existing.bookings += r.party_size || 1;
-            existing.revenue += (pkg.base_price || 0) * (r.party_size || 1);
+            bookedPackageIds.add(pkg.id);
+            const cur = normalizeCurrency((r as any).currency || pkg.currency);
+            const key = `${pkg.id}:${cur}`;
+            const existing = pkgMap.get(key) || { id: pkg.id, currency: cur, bookings: 0, revenueCents: 0 };
+            const partySize = Number(r.party_size || 1);
+            existing.bookings += partySize;
+            existing.revenueCents += toMoneyCents(pkg.base_price) * partySize;
             pkgMap.set(key, existing);
         }
 
-        const top = [...pkgMap.entries()].map(([id, d]) => ({ id, ...d }))
-            .sort((a, b) => b.bookings - a.bookings).slice(0, 5);
+        const top = [...pkgMap.values()]
+            .map((d) => ({ id: d.id, currency: d.currency, bookings: d.bookings, revenue: fromMoneyCents(d.revenueCents) }))
+            .sort((a, b) => b.bookings - a.bookings)
+            .slice(0, 5);
 
         const { data: allP } = await supabaseAdmin
-            .from('packages').select('id, name, destination, base_price')
+            .from('packages').select('id, name, destination, base_price, currency')
             .eq('org_id', orgId);
 
-        const zero = (allP || []).filter(p => !pkgMap.has(p.id)).slice(0, 5);
+        const zero = (allP || []).filter(p => !bookedPackageIds.has(p.id)).slice(0, 5);
 
         return res.json({
             topPerforming: top,
             underperforming: zero.map(p => ({
                 id: p.id, name: p.name, destination: p.destination,
                 basePrice: p.base_price,
+                currency: normalizeCurrency((p as any).currency),
                 reason: 'No bookings in last 90 days',
             })),
         });
@@ -709,15 +799,18 @@ router.get(
     requireOrgContext,
     requireMinimumRole('agent'),
     requireAiEntitlement,
-    (_req: Request, res: Response) => {
+    (req: Request, res: Response) => {
+        const role = req.user?.role;
         return res.json({
-            tools: BUSINESS_TOOL_REGISTRY.map((t) => ({
-                name: t.name,
-                description: t.description,
-                category: t.category,
-                minRole: t.minRole,
-                requiresConfirmation: t.requiresConfirmation,
-            })),
+            tools: BUSINESS_TOOL_REGISTRY
+                .filter((t) => hasAccess(t.minRole, role))
+                .map((t) => ({
+                    name: t.name,
+                    description: t.description,
+                    category: t.category,
+                    minRole: t.minRole,
+                    requiresConfirmation: t.requiresConfirmation,
+                })),
         });
     },
 );

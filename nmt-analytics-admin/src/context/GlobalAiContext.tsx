@@ -20,6 +20,7 @@ import {
   executeAiWorkflow,
   getAiConversation,
   listAiConversations,
+  listAiProposals,
   rejectAiProposal,
   retryAiWorkflow,
   streamTravlineAssistant,
@@ -588,14 +589,29 @@ export function GlobalAiProvider({ children }: { children: ReactNode }) {
     if (isDraft) setActiveProposalId(proposalId);
   }, []);
 
+  const confirmingProposalIdsRef = useRef<Set<string>>(new Set());
+
   const confirmProposal = useCallback(
     async (proposal: AiActionProposalDto, editedPayload: Record<string, any>) => {
+      if (confirmingProposalIdsRef.current.has(proposal.id)) return;
+      confirmingProposalIdsRef.current.add(proposal.id);
       setProposalBusy(true);
       try {
-        const idempotencyKey = `confirm-${proposal.id}-${Date.now()}`;
+        const idempotencyKey = `confirm-${proposal.id}`;
         const res = await confirmAiProposal(proposal.id, idempotencyKey, editedPayload);
-        upsertProposal(res.proposal);
+        if (res?.proposal) {
+          upsertProposal(res.proposal);
+        }
+      } catch (err: any) {
+        if (err?.code === 'PROPOSAL_EXECUTION_IN_PROGRESS') {
+          const freshList = await listAiProposals().catch(() => null);
+          const fresh = freshList?.find((p) => p.id === proposal.id);
+          if (fresh) upsertProposal(fresh);
+          return;
+        }
+        throw err;
       } finally {
+        confirmingProposalIdsRef.current.delete(proposal.id);
         setProposalBusy(false);
       }
     },

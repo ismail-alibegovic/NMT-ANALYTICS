@@ -89,7 +89,7 @@ export type AiRichCard =
 export interface AiActionProposalDto {
   id: string;
   action_type: AiActionType;
-  status: 'draft' | 'executed' | 'rejected';
+  status: 'draft' | 'executing' | 'executed' | 'rejected' | 'failed';
   prompt: string;
   proposed_payload: Record<string, any>;
   edited_payload?: Record<string, any> | null;
@@ -98,6 +98,8 @@ export interface AiActionProposalDto {
   fieldErrors?: Record<string, string>;
   suggestedFields?: string[];
   expires_at?: string | null;
+  execution_started_at?: string | null;
+  execution_error?: string | null;
   execution_result?: { entityType: string; entityId: string; route: string } | null;
   created_at: string;
 }

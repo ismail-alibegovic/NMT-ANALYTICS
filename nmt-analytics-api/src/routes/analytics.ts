@@ -1149,10 +1149,14 @@ router.get('/analytics/by-package.csv', authenticateToken, requireOrgContext, re
 router.get('/analytics/payment-status', authenticateToken, requireOrgContext, requireMinimumRole('manager'), async (req: Request, res: Response, next: NextFunction) => {
   try {
     const orgId = req.orgId!;
+    const selectedCurrency =
+      typeof req.query.currency === 'string' && req.query.currency.trim()
+        ? normalizeCurrency(req.query.currency)
+        : null;
 
     const { data, error } = await supabaseAdmin
       .from('payments')
-      .select('status, amount')
+      .select('status, amount, currency')
       .eq('org_id', orgId);
 
     if (error) {
@@ -1160,20 +1164,66 @@ router.get('/analytics/payment-status', authenticateToken, requireOrgContext, re
       return apiError(res, 500, "INTERNAL_ERROR", "Failed to fetch payment status data");
     }
 
-    const payments = data || [];
-    const breakdown: Record<string, { count: number; total: number }> = {};
+    const allPayments = (data || []) as Array<{ status?: string | null; amount?: number | string | null; currency?: string | null }>;
+    const availableCurrencies = Array.from(
+      new Set(allPayments.map((p) => normalizeCurrency(p.currency)))
+    ).sort();
+    const multiCurrency = !selectedCurrency && availableCurrencies.length > 1;
+    const effectiveCurrency = selectedCurrency || (availableCurrencies.length === 1 ? availableCurrencies[0] : null);
+
+    const payments = selectedCurrency
+      ? allPayments.filter((p) => normalizeCurrency(p.currency) === selectedCurrency)
+      : allPayments;
+
+    const breakdownCents: Record<string, { count: number; totalCents: number }> = {};
+    let grandTotalCents = 0;
 
     for (const p of payments) {
       const status = p.status || 'unknown';
-      if (!breakdown[status]) breakdown[status] = { count: 0, total: 0 };
-      breakdown[status].count += 1;
-      breakdown[status].total += Number(p.amount);
+      if (!breakdownCents[status]) breakdownCents[status] = { count: 0, totalCents: 0 };
+      const cents = toMoneyCents(p.amount);
+      breakdownCents[status].count += 1;
+      breakdownCents[status].totalCents += cents;
+      grandTotalCents += cents;
     }
 
+    const breakdown: Record<string, { count: number; total: number | null }> = {};
+    for (const [status, entry] of Object.entries(breakdownCents)) {
+      breakdown[status] = {
+        count: entry.count,
+        total: multiCurrency ? null : fromMoneyCents(entry.totalCents),
+      };
+    }
+
+    const currenciesToBreakDown = selectedCurrency ? [selectedCurrency] : availableCurrencies;
+    const byCurrency = currenciesToBreakDown.map((cur) => {
+      const curRows = allPayments.filter((p) => normalizeCurrency(p.currency) === cur);
+      const curBreakdown: Record<string, { count: number; total: number }> = {};
+      let curTotalCents = 0;
+      for (const p of curRows) {
+        const status = p.status || 'unknown';
+        if (!curBreakdown[status]) curBreakdown[status] = { count: 0, total: 0 };
+        const cents = toMoneyCents(p.amount);
+        curBreakdown[status].count += 1;
+        curBreakdown[status].total = fromMoneyCents(toMoneyCents(curBreakdown[status].total) + cents);
+        curTotalCents += cents;
+      }
+      return {
+        currency: cur,
+        breakdown: curBreakdown,
+        totalPayments: curRows.length,
+        totalAmount: fromMoneyCents(curTotalCents),
+      };
+    });
+
     res.json({
+      currency: effectiveCurrency,
+      multiCurrency,
+      availableCurrencies,
+      byCurrency,
       breakdown,
       totalPayments: payments.length,
-      totalAmount: payments.reduce((s, p) => s + Number(p.amount), 0),
+      totalAmount: multiCurrency ? null : fromMoneyCents(grandTotalCents),
     });
   } catch (err) {
     console.error('[analytics/payment-status] Error:', err);
