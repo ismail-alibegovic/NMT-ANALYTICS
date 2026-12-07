@@ -46,7 +46,7 @@ Across 44 automated multi-route browser passes (`BEFORE` baseline vs. `AFTER` ve
 
 - **Lazy Route & Panel Splitting:**
   - `src/App.tsx`: Lazy-loaded `AppLayout` behind `<Suspense fallback={<PageSkeleton />}>`.
-  - `src/layout/AppLayout.tsx`: Lazy-loaded `AiAssistantPanel` only when `isPanelOpen` is true.
+  - `src/layout/AppLayout.tsx`: Lazy-loaded `AiAssistantPanel` when `isPanelOpen` or `activeReviewDocumentId` is active (preserving lazy chunk splitting while keeping `DocumentReviewModal` operational when triggered from `/admin/documents`; guarded by `src/tests/appLayoutDocumentReview.test.tsx`).
   - `src/context/QuickCreateContext.tsx`: Lazy-loaded `QuickCreateModal` only when `isOpen` is true.
   - `src/layout/AppHeader.tsx`: Lazy-loaded `GlobalSearch` only when `isSearchOpen` is true.
   - `vite.config.ts`: Added `i18n-bs`, `i18n-en`, and `vendor-axios` manual chunks.

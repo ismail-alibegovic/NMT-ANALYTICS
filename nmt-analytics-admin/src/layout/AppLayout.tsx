@@ -12,7 +12,7 @@ const AiAssistantPanel = lazy(() => import("../components/ai/AiAssistantPanel"))
 
 const LayoutContent: React.FC = () => {
   const { activeScope, setActiveScope, setAutoCompacted } = useSidebar();
-  const { isPanelOpen, canDock, isExpanded, viewportWidth } = useGlobalAi();
+  const { isPanelOpen, canDock, isExpanded, viewportWidth, activeReviewDocumentId } = useGlobalAi();
   const location = useLocation();
   const prevCompactRef = useRef(false);
 
@@ -55,7 +55,7 @@ const LayoutContent: React.FC = () => {
           <Outlet />
         </main>
       </div>
-      {isPanelOpen && (
+      {(isPanelOpen || Boolean(activeReviewDocumentId)) && (
         <Suspense fallback={null}>
           <AiAssistantPanel />
         </Suspense>
