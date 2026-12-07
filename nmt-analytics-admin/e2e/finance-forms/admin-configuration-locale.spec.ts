@@ -22,6 +22,14 @@ for (const lang of ['bs', 'en'] as const) {
           { lang, theme },
         );
 
+        await page.route('**/api/public/*/widget*', (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'text/html',
+            body: '<!doctype html><html><body><p>Widget preview</p></body></html>',
+          }),
+        );
+
         await page.route('**/__form-test-api/**', async (route) => {
           const url = new URL(route.request().url());
           const path = url.pathname.replace('/__form-test-api', '');
