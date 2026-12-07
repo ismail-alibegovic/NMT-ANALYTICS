@@ -44,7 +44,7 @@ export default function UserDropdown() {
         onClick={toggleDropdown}
         className="flex items-center text-gray-700 dropdown-toggle dark:text-gray-400"
       >
-        <span className="flex items-center justify-center mr-3 overflow-hidden rounded-full h-10 w-10 bg-brand-50 text-brand-700 font-semibold text-sm dark:bg-brand-500/15 dark:text-brand-300">
+        <span aria-hidden="true" className="flex items-center justify-center mr-3 overflow-hidden rounded-full h-10 w-10 bg-brand-50 text-brand-700 font-semibold text-sm dark:bg-brand-500/15 dark:text-brand-300">
           {initials}
         </span>
 
