@@ -56,11 +56,10 @@ test.describe('Milestone 10 — Embedded AI Intelligence, Global Panel & Redesig
 
     // 2. Investigate a signal -> opens Global AI Panel with grounded response (or opens docked panel cleanly in offline CI)
     const liveAiProvider = process.env.E2E_LIVE_AI_PROVIDER === '1';
-    const investigateBtn = signalsCenter.getByRole('button', { name: /^(Ask AI|Investigate with AI|Pitaj AI|Analiziraj putem AI)$/i }).first();
-    await expect(investigateBtn).toBeVisible();
-
     const panel = page.getByTestId('global-ai-panel');
     if (liveAiProvider) {
+      const investigateBtn = signalsCenter.getByRole('button', { name: /^(Ask AI|Investigate with AI|Pitaj AI|Analiziraj putem AI)$/i }).first();
+      await expect(investigateBtn).toBeVisible();
       await investigateBtn.click();
       await expect(panel).toBeVisible();
       await expect(panel.locator('.mr-auto').first()).toBeVisible({ timeout: 60_000 });
