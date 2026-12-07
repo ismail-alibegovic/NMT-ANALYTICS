@@ -27,7 +27,10 @@ export default function AutoSeatingPanel({
 }: AutoSeatingPanelProps) {
   const t = useTranslation();
   const toast = useToast();
-  const bs = (t.departure?.autoSeating ?? {}) as Record<string, string>;
+  const bs = useMemo(
+    () => (t.departure?.autoSeating ?? {}) as Record<string, string>,
+    [t.departure?.autoSeating],
+  );
 
   const [proposal, setProposal] = useState<SeatingProposalOutput | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -52,7 +55,7 @@ export default function AutoSeatingPanel({
     } finally {
       setGenerating(false);
     }
-  }, [departureId, canGenerate, bs, toast]);
+  }, [departureId, canGenerate, bs, toast, onProposalChange]);
 
   const handleApply = useCallback(async () => {
     if (!proposal || !canApply) return;
@@ -85,7 +88,7 @@ export default function AutoSeatingPanel({
     } finally {
       setApplying(false);
     }
-  }, [departureId, proposal, canApply, bs, toast, onApplySuccess]);
+  }, [departureId, proposal, canApply, bs, toast, onApplySuccess, onProposalChange]);
 
   const handleDiscard = useCallback(() => {
     setProposal(null);

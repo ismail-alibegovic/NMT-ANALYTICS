@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import PageMeta from '../components/common/PageMeta';
 import PageToolbar from '../components/ui/PageToolbar';
@@ -24,9 +24,23 @@ export default function Itineraries() {
   const [sourceLoading, setSourceLoading] = useState(false);
   const [sourceError, setSourceError] = useState(false);
   const [sourceRetry, setSourceRetry] = useState(0);
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(c.loadError);
+  loadErrorRef.current = c.loadError;
   const typeLabel = (value: string) => c.tripTypes[value as keyof typeof c.tripTypes] || value;
-  const load = async (q = '') => { setLoading(true); try { setRows(await getItineraries(q)); } catch (e: any) { showError(e?.message || c.loadError); } finally { setLoading(false); } };
-  useEffect(() => { void load(); void getInquiries().then(rows => setInquiries(previous => [...rows, ...previous.filter(existing => !rows.some(row => row.id === existing.id))])).catch(() => showError(c.loadError)); }, []);
+  const load = useCallback(async (q = '') => {
+    setLoading(true);
+    try { setRows(await getItineraries(q)); }
+    catch (e: any) { showErrorRef.current(e?.message || loadErrorRef.current); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => {
+    void load();
+    void getInquiries()
+      .then(rows => setInquiries(previous => [...rows, ...previous.filter(existing => !rows.some(row => row.id === existing.id))]))
+      .catch(() => showErrorRef.current(loadErrorRef.current));
+  }, [load]);
   useEffect(() => {
     if (params.get('new') !== '1') return;
     let active = true;

@@ -108,6 +108,56 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
         {analysisData ? (
           <div className="space-y-4">
             <h4 className="text-sm font-semibold text-gray-900 dark:text-white">{c.insightTitle}</h4>
+            {analysisData.multiCurrency && analysisData.byCurrency && analysisData.byCurrency.length > 0 ? (
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {analysisData.byCurrency.map((entry) => (
+                  <div
+                    key={entry.currency}
+                    className="rounded-xl border border-gray-200 bg-white p-3.5 dark:border-gray-800 dark:bg-gray-900"
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="rounded-md bg-brand-50 px-2 py-0.5 text-xs font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                        {entry.currency}
+                      </span>
+                      {entry.metrics.revenue_change_pct !== null && (
+                        <span
+                          className={`text-xs font-semibold ${
+                            entry.metrics.revenue_change_pct >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {entry.metrics.revenue_change_pct > 0 ? '+' : ''}
+                          {entry.metrics.revenue_change_pct}% {c.vsPreviousPeriod}
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-gray-500 dark:text-gray-400">{c.revenue}</span>
+                        <div className="font-bold text-sm text-gray-900 dark:text-white">
+                          {entry.metrics.revenue_current !== null
+                            ? formatCurrency(entry.metrics.revenue_current, entry.currency, locale)
+                            : '—'}
+                        </div>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 dark:text-gray-400">{c.avgPayment}</span>
+                        <div className="font-semibold text-sm text-gray-900 dark:text-white">
+                          {entry.metrics.avg_payment_current !== null
+                            ? formatCurrency(entry.metrics.avg_payment_current, entry.currency, locale)
+                            : '—'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-3 text-[11px] text-gray-500 dark:text-gray-400">
+                      <span>{c.paymentCount}: {entry.metrics.payment_count_current}</span>
+                      <span>{c.failedPending}: {entry.metrics.failed_count_current} / {entry.metrics.pending_count_current}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-gray-900">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
@@ -163,6 +213,7 @@ export default function RevenueCopilotCard({ currency }: RevenueCopilotCardProps
                 </div>
               </div>
             </div>
+            )}
             {analysisData.signals.length > 0 ? (
               <div className="space-y-2">
                 {analysisData.signals.map((signal, idx) => (

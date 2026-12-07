@@ -43,6 +43,7 @@ export default function AiConversationView({ compact = false, className = '' }: 
     startWorkflow,
     packages,
     showDiagnostics,
+    isPlatformAdmin,
   } = useGlobalAi();
 
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -81,7 +82,11 @@ export default function AiConversationView({ compact = false, className = '' }: 
           <AiSuggestedActions pageContext={pageContext} disabled={loading} compact={compact} grid onSelect={(prompt) => void sendMessage(prompt)} />
         </div>
       ) : (
-        messages.map((m) => {
+        messages.map((m, idx) => {
+          const prevUserMessage =
+            m.role === 'error'
+              ? [...messages.slice(0, idx)].reverse().find((prev) => prev.role === 'user')
+              : undefined;
           const linkedProposal = m.proposalId ? proposalsById.get(m.proposalId) : undefined;
           const showLinkedProposal = Boolean(linkedProposal && latestMessageIdByProposalId.get(linkedProposal.id) === m.id);
           const linkedWorkflow = m.workflowId ? workflowsById?.get(m.workflowId) : undefined;
@@ -105,7 +110,19 @@ export default function AiConversationView({ compact = false, className = '' }: 
                     {m.richCards && m.richCards.length > 0 && !m.streaming && <AiRichCards cards={m.richCards} />}
                   </div>
                 ) : (
-                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  <div className="space-y-2">
+                    <p className="whitespace-pre-wrap">{m.text}</p>
+                    {prevUserMessage && (
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => void sendMessage(prevUserMessage.text)}
+                        className="inline-flex items-center rounded-md border border-error-300 bg-white px-2.5 py-1 text-xs font-medium text-error-700 hover:bg-error-100 disabled:opacity-50 dark:border-error-500/40 dark:bg-gray-900 dark:text-error-200 dark:hover:bg-error-500/20"
+                      >
+                        {t.common.tryAgain}
+                      </button>
+                    )}
+                  </div>
                 )}
 
                 {showDiagnostics && m.meta && (
@@ -171,9 +188,13 @@ export default function AiConversationView({ compact = false, className = '' }: 
       {noProvider && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <span>{a.noProviderError}</span>
-          <Link to="/settings/ai" className="font-semibold underline">
-            {a.configureProviderLink} →
-          </Link>
+          {isPlatformAdmin ? (
+            <Link to="/settings/ai" className="font-semibold underline">
+              {a.configureProviderLink} →
+            </Link>
+          ) : (
+            <span className="font-medium opacity-80">{a.contactAdminForAi || 'Contact your platform administrator.'}</span>
+          )}
         </div>
       )}
 

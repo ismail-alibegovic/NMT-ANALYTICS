@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "../ui/modal";
 import Button from "../ui/button/Button";
 import Input from "../form/input/InputField";
@@ -42,13 +42,12 @@ export default function CreateReservationModal({
   const [partySize, setPartySize] = useState(1);
   const [totalAmount, setTotalAmount] = useState("");
   const [source, setSource] = useState("agent");
-
-  useEffect(() => {
-    if (isOpen) {
-      fetchInitial();
-      resetForm();
-    }
-  }, [isOpen]);
+  const packagesRef = useRef<Package[]>(packages);
+  packagesRef.current = packages;
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(m.loadError);
+  loadErrorRef.current = m.loadError;
 
   const resetForm = () => {
     setCustomerSearch("");
@@ -63,7 +62,7 @@ export default function CreateReservationModal({
     setDepartures([]);
   };
 
-  const fetchInitial = async () => {
+  const fetchInitial = useCallback(async () => {
     setLoadingData(true);
     try {
       const [pkgRes, custRes] = await Promise.all([
@@ -73,11 +72,18 @@ export default function CreateReservationModal({
       setPackages(pkgRes.data);
       setCustomers(custRes.data);
     } catch {
-      showError(m.loadError);
+      showErrorRef.current(loadErrorRef.current);
     } finally {
       setLoadingData(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      void fetchInitial();
+      resetForm();
+    }
+  }, [isOpen, fetchInitial]);
 
   const filteredCustomers = customers.filter((c) => {
     const q = customerSearch.toLowerCase();
@@ -97,9 +103,9 @@ export default function CreateReservationModal({
     setDepartureId("");
 
     // Also set default price from selected package
-    const pkg = packages.find((p) => p.id === packageId);
-    if (pkg && !totalAmount) {
-      setTotalAmount(String(pkg.price || pkg.base_price || ""));
+    const pkg = packagesRef.current.find((p) => p.id === packageId);
+    if (pkg) {
+      setTotalAmount((prev) => prev || String(pkg.price || pkg.base_price || ""));
     }
 
     getDepartures({ packageId, limit: 200 })

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { SidebarProvider, useSidebar, scopeFromPath } from "../context/SidebarContext";
 import { Outlet, useLocation } from "react-router";
 import AppHeader from "./AppHeader";
@@ -7,7 +7,8 @@ import AppSidebar from "./AppSidebar";
 import { QuickCreateProvider } from "../context/QuickCreateContext";
 import { GlobalAiProvider } from "../context/GlobalAiContext";
 import { useGlobalAi } from "../context/GlobalAiBridge";
-import AiAssistantPanel from "../components/ai/AiAssistantPanel";
+
+const AiAssistantPanel = lazy(() => import("../components/ai/AiAssistantPanel"));
 
 const LayoutContent: React.FC = () => {
   const { activeScope, setActiveScope, setAutoCompacted } = useSidebar();
@@ -54,7 +55,11 @@ const LayoutContent: React.FC = () => {
           <Outlet />
         </main>
       </div>
-      <AiAssistantPanel />
+      {isPanelOpen && (
+        <Suspense fallback={null}>
+          <AiAssistantPanel />
+        </Suspense>
+      )}
     </div>
   );
 };

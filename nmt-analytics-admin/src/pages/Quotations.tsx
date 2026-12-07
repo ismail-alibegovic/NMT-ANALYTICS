@@ -30,8 +30,23 @@ export default function Quotations() {
     markupStrategy: 'per_item', globalMarkupPercent: 0, currency: 'BAM',
   });
 
-  const load = async (q = '') => { setLoading(true); try { setRows(await getQuotations(q ? { search: q } : undefined)); } catch (e: any) { showError(e?.message || c.loadError); } finally { setLoading(false); } };
-  useEffect(() => { void load(); void getItineraries().then(rows => setItineraries(previous => [...rows, ...previous.filter(existing => !rows.some(row => row.id === existing.id))])).catch(() => showError(c.loadError)); }, []);
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(c.loadError);
+  loadErrorRef.current = c.loadError;
+
+  const load = useCallback(async (q = '') => {
+    setLoading(true);
+    try { setRows(await getQuotations(q ? { search: q } : undefined)); }
+    catch (e: any) { showErrorRef.current(e?.message || loadErrorRef.current); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => {
+    void load();
+    void getItineraries()
+      .then(rows => setItineraries(previous => [...rows, ...previous.filter(existing => !rows.some(row => row.id === existing.id))]))
+      .catch(() => showErrorRef.current(loadErrorRef.current));
+  }, [load]);
 
   const chooseItinerary = useCallback(async (itineraryId: string, versionId?: string | null) => {
     const requestId = ++sourceRequest.current;

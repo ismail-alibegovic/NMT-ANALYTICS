@@ -4,9 +4,10 @@ import PageSkeleton from "./components/common/PageSkeleton";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import AuthGuard from "./components/auth/AuthGuard";
 import { ModuleGuard } from "./components/auth/ModuleGuard";
-import AppLayout from "./layout/AppLayout";
 import PortalGuard from "./components/auth/PortalGuard";
 import "./index.css";
+
+const AppLayout = lazy(() => import("./layout/AppLayout"));
 
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const SignIn = lazy(() => import("./pages/AuthPages/SignIn"));
@@ -131,7 +132,7 @@ export default function App() {
           <Route path="/portal/settings" element={<SuspenseWrapper><PortalSettings /></SuspenseWrapper>} />
         </Route>
 
-        <Route element={<AuthGuard><AppLayout /></AuthGuard>}>
+        <Route element={<AuthGuard><Suspense fallback={<PageSkeleton />}><AppLayout /></Suspense></AuthGuard>}>
           <Route path="/home" element={<SuspenseWrapper><HomeHub /></SuspenseWrapper>} />
           <Route path="/sales" element={<SuspenseWrapper><SalesScope /></SuspenseWrapper>} />
           <Route path="/operations" element={<SuspenseWrapper><OperationsScope /></SuspenseWrapper>} />

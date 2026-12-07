@@ -3,6 +3,7 @@ import { Modal } from "../ui/modal";
 import { ArrowRightIcon, BoxIconLine, CalenderIcon, DocsIcon, TableIcon } from "../../icons";
 import { useApp } from "../../context/AppContext";
 import { useT } from "../../lib/i18n/context";
+import { hasAccess } from "../../types/roles";
 
 type QuickCreateModalProps = {
   isOpen: boolean;
@@ -61,7 +62,9 @@ export default function QuickCreateModal({ isOpen, onClose }: QuickCreateModalPr
     },
   ];
 
-  const isAllowed = (option: CreateOption) => !configured || capabilities.has(option.capability);
+  const canCreate = hasAccess("agent", userContext?.role);
+  const isAllowed = (option: CreateOption) =>
+    canCreate && (!configured || capabilities.has(option.capability));
 
   const selectOption = (option: CreateOption) => {
     if (!option.href || !isAllowed(option)) return;

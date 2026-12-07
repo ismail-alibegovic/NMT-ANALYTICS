@@ -37,6 +37,7 @@ import {
 } from "../icons";
 import { useSidebar } from "../context/SidebarContext";
 import { useApp } from "../context/AppContext";
+import { useOptionalGlobalAi } from "../context/GlobalAiBridge";
 
 type NavItem = {
   name: string;
@@ -65,14 +66,19 @@ const AppSidebar: React.FC = () => {
     toggleGroup,
   } = useSidebar();
   const { userContext } = useApp();
+  const ai = useOptionalGlobalAi();
   const location = useLocation();
   const role = userContext?.role;
   const { t } = useT();
 
   const isActive = useCallback(
     (path: string) => {
+      if (path === "/home" && location.pathname === "/") return true;
       if (location.pathname === path) return true;
-      if (path === "/settings" || path === "/home" || path === "/dashboard") return false;
+      if (path === "/settings") {
+        return location.pathname === "/settings/ai" || location.pathname === "/settings/pdf-templates";
+      }
+      if (path === "/home" || path === "/dashboard") return false;
       return location.pathname.startsWith(`${path}/`);
     },
     [location.pathname],
@@ -171,7 +177,9 @@ const AppSidebar: React.FC = () => {
   ];
 
   const rawFooterItems: NavItem[] = [
-    { icon: <SparklesIcon />, name: t.nav.aiWorkspace || "Travline AI", path: "/ai-assistant", minRole: "agent" },
+    ...(ai && !ai.canUseAi
+      ? []
+      : [{ icon: <SparklesIcon />, name: t.nav.aiWorkspace || "Travline AI", path: "/ai-assistant", minRole: "agent" as UserRole }]),
     { icon: <GraduationCapIcon />, name: t.nav.academyHelp || "Help & Academy", path: "/academy", minRole: "viewer" },
   ];
   const footerItems: NavItem[] = rawFooterItems.filter(canSeeItem);

@@ -79,6 +79,7 @@ export default function UnifiedPayments() {
   const [statusDist, setStatusDist] = useState<PaymentStatusResponse | null>(null);
   const [dashLoading, setDashLoading] = useState(true);
   const [dashError, setDashError] = useState(false);
+  const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
 
   // ---- Payments state ----
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -109,12 +110,12 @@ export default function UnifiedPayments() {
   ];
 
   // ---- Fetch Dashboard ----
-  const fetchDashboard = useCallback(async () => {
+  const fetchDashboard = useCallback(async (currency?: string | null) => {
     setDashLoading(true);
     setDashError(false);
     try {
       const [dash, dist] = await Promise.all([
-        getPaymentDashboard(),
+        getPaymentDashboard(currency || undefined),
         getPaymentStatusDistribution(),
       ]);
       setDashboard(dash);
@@ -129,8 +130,8 @@ export default function UnifiedPayments() {
   }, []);
 
   useEffect(() => {
-    if (activeTab === "dashboard") void fetchDashboard();
-  }, [activeTab, fetchDashboard]);
+    if (activeTab === "dashboard") void fetchDashboard(selectedCurrency);
+  }, [activeTab, selectedCurrency, fetchDashboard]);
 
   // ---- Fetch Payments ----
   const fetchPayments = useCallback(async (page = 1) => {
@@ -261,8 +262,9 @@ export default function UnifiedPayments() {
 
   // ---- Export ----
   const m = dashboard?.metrics;
-  const orgCurrency = dashboard?.currency || userContext?.org?.currency || "BAM";
-  const isMixedCurrency = Boolean(dashboard?.multiCurrency);
+  const availableCurrencies = dashboard?.availableCurrencies || [];
+  const orgCurrency = selectedCurrency || dashboard?.currency || userContext?.org?.currency || "BAM";
+  const isMixedCurrency = Boolean(dashboard?.multiCurrency && !selectedCurrency);
   const metricMoney = (val: number | null | undefined) =>
     dashError ? "—" : isMixedCurrency || val == null ? t.reports.selectCurrency : formatCurrency(val, orgCurrency, locale);
   const hasOverdue = Boolean(dashboard?.overdueReservations && dashboard.overdueReservations.length > 0);
@@ -292,6 +294,39 @@ export default function UnifiedPayments() {
       </div>
 
       <ContextualSignalsBanner module="payments" />
+
+      {!dashError && availableCurrencies.length > 1 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+            {t.common.currency}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSelectedCurrency(null)}
+            className={`rounded-lg border px-3 py-1 text-xs font-semibold transition ${
+              !selectedCurrency
+                ? "border-brand-500 bg-brand-500 text-white"
+                : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
+            }`}
+          >
+            {(t.common as any).all || "All"}
+          </button>
+          {availableCurrencies.map((currency) => (
+            <button
+              key={currency}
+              type="button"
+              onClick={() => setSelectedCurrency(currency)}
+              className={`rounded-lg border px-3 py-1 text-xs font-semibold transition ${
+                selectedCurrency === currency
+                  ? "border-brand-500 bg-brand-500 text-white"
+                  : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300"
+              }`}
+            >
+              {currency}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Metric Cards - Fail-closed when dashboard query fails */}
       {!dashError && (

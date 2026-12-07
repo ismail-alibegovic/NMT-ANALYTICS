@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import PageMeta from '../components/common/PageMeta';
 import PageToolbar from '../components/ui/PageToolbar';
@@ -37,14 +37,19 @@ export default function Inquiries() {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<CreateInquiry>(emptyForm);
 
-  const load = async (query = '') => {
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(t.inquiries.error.load);
+  loadErrorRef.current = t.inquiries.error.load;
+
+  const load = useCallback(async (query = '') => {
     setLoading(true);
     try { setItems(await getInquiries(query)); }
-    catch (err: any) { showError(err?.message || t.inquiries.error.load); }
+    catch (err: any) { showErrorRef.current(err?.message || loadErrorRef.current); }
     finally { setLoading(false); }
-  };
+  }, []);
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (searchParams.get('new') !== '1') return;
     setIsOpen(true);

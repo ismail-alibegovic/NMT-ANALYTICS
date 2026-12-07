@@ -180,7 +180,7 @@ export default function SendMessage({ onSent, presetTemplate, presetChannel }: S
     return () => {
       mounted = false;
     };
-  }, [targetType, selectedDepartureId, departures]);
+  }, [targetType, selectedDepartureId, departures, s.groupFallback]);
 
   // Load templates for the active channel.
   useEffect(() => {

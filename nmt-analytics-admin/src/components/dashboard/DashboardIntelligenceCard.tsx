@@ -15,7 +15,7 @@ interface DashboardIntelligenceCardProps {
 
 export default function DashboardIntelligenceCard({ variant = 'dashboard' }: DashboardIntelligenceCardProps) {
   const ai = useOptionalGlobalAi();
-  const { userContext } = useApp();
+  const { user, userContext } = useApp();
   const { t, lang } = useT();
   const [input, setInput] = useState('');
   const [inlineExpanded, setInlineExpanded] = useState(false);
@@ -31,7 +31,10 @@ export default function DashboardIntelligenceCard({ variant = 'dashboard' }: Das
   const d = (a.dashboardCard || {}) as Record<string, string>;
   const bCopy = (t.dailyBriefing || {}) as Record<string, string>;
   const quickPrompts = getModuleSuggestedPrompts('dashboard', undefined, userContext?.role, lang === 'en' ? 'en' : 'bs');
-  const firstName = userContext?.user?.email?.split('@')?.[0];
+  const fullName =
+    (userContext as { profile?: { full_name?: string } } | null)?.profile?.full_name ||
+    (user?.user_metadata as { full_name?: string } | undefined)?.full_name;
+  const firstName = fullName ? fullName.split(/\s+/)[0] : userContext?.user?.email?.split('@')?.[0];
 
   const handleToggleBriefing = async () => {
     const nextOpen = !briefingOpen;

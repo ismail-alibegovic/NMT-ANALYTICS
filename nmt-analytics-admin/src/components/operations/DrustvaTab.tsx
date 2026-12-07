@@ -112,7 +112,7 @@ export default function DrustvaTab({ departureId, passengers, groups, onRefresh 
       const status = computeGroupSeatingStatus(occupiedSeatNumbers, transportType, totalMembers);
       return status;
     },
-    [passengers, passengerById],
+    [passengerById],
   );
 
   const openCreate = () => {

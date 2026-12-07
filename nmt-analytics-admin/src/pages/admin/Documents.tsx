@@ -231,9 +231,10 @@ export default function Documents() {
             key: 'name',
             header: t.documents.name,
             render: (_val, doc) => {
-                const isImage = doc.type.startsWith('image/');
-                const isPDF = doc.type === 'application/pdf';
-                const isText = doc.type === 'text/plain';
+                const mimeType = doc.type || '';
+                const isImage = mimeType.startsWith('image/');
+                const isPDF = mimeType === 'application/pdf';
+                const isText = mimeType === 'text/plain';
 
                 let Icon = FileIcon;
                 let iconColor = 'text-gray-400';

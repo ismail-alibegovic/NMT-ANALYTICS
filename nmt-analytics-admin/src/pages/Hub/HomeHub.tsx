@@ -612,14 +612,16 @@ const HomeHub: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              onClick={openQuickCreate}
-              aria-label={hub.focusNewReservation}
-              className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white shadow-xs transition-all hover:bg-brand-600 active:scale-[0.98]"
-            >
-              <PlusIcon className="size-4" />
-              <span>{hub.focusNewReservation}</span>
-            </button>
+            {hasAccess("agent", userContext?.role) && (
+              <button
+                onClick={openQuickCreate}
+                aria-label={hub.focusNewReservation}
+                className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white shadow-xs transition-all hover:bg-brand-600 active:scale-[0.98]"
+              >
+                <PlusIcon className="size-4" />
+                <span>{hub.focusNewReservation}</span>
+              </button>
+            )}
           </header>
 
           <DashboardIntelligenceCard variant="hub" />
@@ -631,6 +633,17 @@ const HomeHub: React.FC = () => {
               <span className="text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
                 {t.common.currency}
               </span>
+              <button
+                type="button"
+                onClick={() => setSelectedCurrency(null)}
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  !selectedCurrency
+                    ? "bg-brand-500 text-white"
+                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]"
+                }`}
+              >
+                {(t.common as any).all || "All"}
+              </button>
               {availableCurrencies.map((currency) => (
                 <button
                   key={currency}
@@ -759,18 +772,14 @@ const HomeHub: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Only render trend combo chart when meaningfully populated (>= 4 non-zero points) or showing error/currency prompt */}
+                {/* Only render trend combo chart when meaningfully populated (>= 4 non-zero points) or showing finance error */}
                 {loading ? (
                   <div className="mb-3.5 h-[88px] w-full animate-pulse rounded-xl bg-gray-100 dark:bg-white/[0.04]" />
                 ) : financeError ? (
                   <div className="mb-3.5 flex h-[64px] items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/50 px-4 dark:border-rose-800/40 dark:bg-rose-950/20">
                     <p className="text-xs text-rose-600 dark:text-rose-400">{hub.financeLoadError}</p>
                   </div>
-                ) : hasMixedCurrencies ? (
-                  <div className="mb-3.5 flex h-[64px] items-center justify-center rounded-xl border border-gray-200 bg-gray-50/60 px-4 dark:border-gray-800 dark:bg-white/[0.02]">
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{t.reports.selectCurrency}</p>
-                  </div>
-                ) : showMiniTrendChart ? (
+                ) : !hasMixedCurrencies && showMiniTrendChart ? (
                   <div className="mb-3.5 overflow-hidden rounded-xl border border-gray-100 bg-gray-50/50 p-1 dark:border-gray-800 dark:bg-white/[0.02]">
                     <ComboChart bars={grossPoints} line={revenuePoints} height={88} ariaLabel={t.dashboard.bookingsTrend} />
                   </div>
@@ -915,7 +924,7 @@ const HomeHub: React.FC = () => {
                     <div className="flex items-center gap-2">
                       <SectionLabel>{hub.focusOutstanding}</SectionLabel>
                       {!loading && !financeError && !hasMixedCurrencies && openBalance != null && openBalance > 0 && (
-                        <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+                        <span className="text-xs font-semibold tabular-nums text-gray-500 dark:text-gray-400">
                           {fmtCurrency(openBalance, lang, hubCurrency)}
                         </span>
                       )}
@@ -932,7 +941,7 @@ const HomeHub: React.FC = () => {
                   {/* Column header */}
                   <div className="mb-2 flex items-center px-2 text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
                     <span className="flex-1">{t.reservations.customer}</span>
-                    <span className="w-20 text-right">{common_amount(lang)}</span>
+                    <span className="w-20 text-right">{t.common.amount}</span>
                   </div>
 
                   {loading ? (
@@ -1017,10 +1026,5 @@ const HomeHub: React.FC = () => {
     </>
   );
 };
-
-/** Local helper for the outstanding-balance amount column header. */
-function common_amount(lang: Lang): string {
-  return lang === "bs" ? "Iznos" : "Amount";
-}
 
 export default HomeHub;

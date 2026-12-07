@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { Link } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
 import { DocsIcon, SparklesIcon } from "../../icons";
@@ -175,14 +175,19 @@ export default function Settings() {
     setTimeout(() => setSmsMessage(null), 5000);
   };
 
-  const showTemplateMessage = (text: string, type: 'success' | 'error') => {
+  const showTemplateMessage = useCallback((text: string, type: 'success' | 'error') => {
     setTemplateMessage({ type, text });
     setTimeout(() => setTemplateMessage(null), 5000);
-  };
+  }, []);
 
-  useEffect(() => { fetchSettings(); fetchSmtpSettings(); fetchSmsSettings(); fetchBranding(); fetchPlan(); fetchAgencyProfile(); fetchTemplates(); }, []);
+  const agencyProfileLoadErrorRef = useRef(t.settings.agencyProfileLoadError);
+  agencyProfileLoadErrorRef.current = t.settings.agencyProfileLoadError;
+  const planLoadErrorRef = useRef(t.settings.planLoadError);
+  planLoadErrorRef.current = t.settings.planLoadError;
+  const templateLoadErrorRef = useRef(t.settings.messageTemplates.loadError);
+  templateLoadErrorRef.current = t.settings.messageTemplates.loadError;
 
-  const fetchAgencyProfile = async () => {
+  const fetchAgencyProfile = useCallback(async () => {
     try {
       const { data } = await api.get<AgencyProfileResponse>('/settings/agency-profile');
       setAgencyProfiles(data.profiles || []);
@@ -193,9 +198,9 @@ export default function Settings() {
         setAgencyProfileMigrationPending(true);
         return;
       }
-      setAgencyProfileMessage({ type: 'error', text: error?.message || t.settings.agencyProfileLoadError });
+      setAgencyProfileMessage({ type: 'error', text: error?.message || agencyProfileLoadErrorRef.current });
     }
-  };
+  }, []);
 
   const toggleAgencyProfile = (profile: AgencyProfileKey) => {
     setAgencyProfiles((current) => current.includes(profile)
@@ -225,7 +230,7 @@ export default function Settings() {
     }
   };
 
-  const fetchSettings = async () => {
+  const fetchSettings = useCallback(async () => {
     if (settingsReadInFlight.current) return;
     settingsReadInFlight.current = true;
     setLoading(true); setSettingsLoadError(false);
@@ -250,9 +255,9 @@ export default function Settings() {
     } catch {
       setSettingsLoadError(true);
     } finally { settingsReadInFlight.current = false; setLoading(false); }
-  };
+  }, []);
 
-  const fetchSmtpSettings = async () => {
+  const fetchSmtpSettings = useCallback(async () => {
     try {
       const { data } = await api.get<SmtpSettings>('/settings/email');
       if (data) setSmtpSettings({
@@ -260,9 +265,9 @@ export default function Settings() {
         pass: '', fromEmail: data.fromEmail || '', fromName: data.fromName || ''
       });
     } catch (error) { console.error('Failed to fetch SMTP settings:', error); }
-  };
+  }, []);
 
-  const fetchSmsSettings = async () => {
+  const fetchSmsSettings = useCallback(async () => {
     try {
       const { data } = await api.get<{
         configured: boolean;
@@ -286,9 +291,9 @@ export default function Settings() {
     } catch (error) {
       console.error('Failed to fetch SMS settings:', error);
     }
-  };
+  }, []);
 
-  const fetchBranding = async () => {
+  const fetchBranding = useCallback(async () => {
     try {
       const { data } = await api.get<BrandingSettings>('/settings/branding');
       setBranding({
@@ -298,25 +303,35 @@ export default function Settings() {
         accent_color: data.accent_color || '#0EA5E9',
       });
     } catch (error) { console.error('Failed to fetch branding:', error); }
-  };
+  }, []);
 
-  const fetchPlan = async () => {
+  const fetchPlan = useCallback(async () => {
     try {
       const { data } = await api.get<PlanResponse>('/settings/plan');
       setPlanData(data);
       setPlanMigrationPending(!!data.migrationPending);
     } catch {
-      setPlanMessage({ type: 'error', text: t.settings.planLoadError });
+      setPlanMessage({ type: 'error', text: planLoadErrorRef.current });
     }
-  };
+  }, []);
 
-  const fetchTemplates = async () => {
+  const fetchTemplates = useCallback(async () => {
     try {
       setTemplates(await getMessageTemplates());
     } catch {
-      showTemplateMessage(t.settings.messageTemplates.loadError, 'error');
+      showTemplateMessage(templateLoadErrorRef.current, 'error');
     }
-  };
+  }, [showTemplateMessage]);
+
+  useEffect(() => {
+    void fetchSettings();
+    void fetchSmtpSettings();
+    void fetchSmsSettings();
+    void fetchBranding();
+    void fetchPlan();
+    void fetchAgencyProfile();
+    void fetchTemplates();
+  }, [fetchAgencyProfile, fetchBranding, fetchPlan, fetchSettings, fetchSmsSettings, fetchSmtpSettings, fetchTemplates]);
 
   const handleSaveBranding = async () => {
     setBrandingSaving(true); setBrandingMessage(null);
@@ -1154,11 +1169,11 @@ export default function Settings() {
                 </div>
                 <div className="text-right">
                   <span className="text-sm text-gray-500 dark:text-gray-400">{t.settings.planEntitledModules || 'Modules enabled'}</span>
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">{planData.entitledModules.length} / {(t.common as any).modules || 13}</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{(planData.entitledModules || []).length} / {(t.common as any).modules || 13}</p>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {planData.entitledModules.map((m) => (
+                {(planData.entitledModules || []).map((m) => (
                   <span key={m} className="px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">{m}</span>
                 ))}
               </div>
@@ -1168,6 +1183,7 @@ export default function Settings() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {(planData.tiers || []).map((tier) => {
                 const isActive = tier.key === planData.plan;
+                const tierModules = tier.modules || [];
                 return (
                   <div key={tier.key} className={`p-4 rounded-lg border ${isActive ? 'border-primary bg-primary/5' : 'border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center justify-between mb-2">
@@ -1175,12 +1191,12 @@ export default function Settings() {
                       {isActive && <span className="text-xs px-2 py-0.5 rounded-full bg-primary text-white">{t.settings.planActiveBadge}</span>}
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-                      {(t.settings as any).planTierDescriptions?.[tier.key] || t.settings.planModuleCount.replace('{count}', String(tier.modules.length))}
+                      {(t.settings as any).planTierDescriptions?.[tier.key] || t.settings.planModuleCount.replace('{count}', String(tierModules.length))}
                     </p>
                     <div className="space-y-1 mb-3">
-                      {tier.modules.map((m) => (
+                      {tierModules.map((m) => (
                         <div key={m} className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1.5">
-                          <span className={`h-1.5 w-1.5 rounded-full ${planData.entitledModules.includes(m) ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
+                          <span className={`h-1.5 w-1.5 rounded-full ${(planData.entitledModules || []).includes(m) ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
                           {m}
                         </div>
                       ))}

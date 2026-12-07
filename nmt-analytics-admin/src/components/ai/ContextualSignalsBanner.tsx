@@ -92,11 +92,13 @@ export default function ContextualSignalsBanner({
 
       <div className="space-y-2">
         {signals.map((sig) => {
+          const refs = Array.isArray(sig.entityRefs) ? sig.entityRefs : [];
+          const actions = Array.isArray(sig.recommendedActions) ? sig.recommendedActions : [];
           const title = signalTitles[sig.signalType] || sig.title;
-          const askAction = sig.recommendedActions.find((a) => a.kind === 'ask_ai' || a.kind === 'prepare_action');
-          const workflowAction = sig.recommendedActions.find((a) => a.kind === 'start_workflow');
+          const askAction = actions.find((a) => a.kind === 'ask_ai' || a.kind === 'prepare_action');
+          const workflowAction = actions.find((a) => a.kind === 'start_workflow');
           const workflowLabels = ((t as any).aiWorkflows?.signalActions || {}) as Record<string, string>;
-          const primaryLink = sig.entityRefs[0]?.route || sig.recommendedActions.find((a) => a.kind === 'open_entity')?.route;
+          const primaryLink = refs[0]?.route || actions.find((a) => a.kind === 'open_entity')?.route;
           const prompt = lang === 'en' ? askAction?.promptEn : askAction?.promptBs;
           const showEv = expandedEvidence === sig.id;
           const byCurrency = sig.evidence?.byCurrency as Record<string, number> | undefined;
@@ -141,7 +143,7 @@ export default function ContextualSignalsBanner({
                         void ai.startWorkflow({
                           templateKey: workflowAction.workflowTemplate!,
                           entityType: workflowAction.entityType || null,
-                          entityId: workflowAction.entityId || sig.entityRefs[0]?.id || null,
+                          entityId: workflowAction.entityId || refs[0]?.id || null,
                           signalKey: workflowAction.signalKey || sig.id,
                           openPanel: true,
                         })
@@ -180,9 +182,9 @@ export default function ContextualSignalsBanner({
                         .join(' · ')}
                     </p>
                   )}
-                  {sig.entityRefs.length > 0 && (
+                  {refs.length > 0 && (
                     <div className="flex flex-wrap gap-2">
-                      {sig.entityRefs.map((ref) => (
+                      {refs.map((ref) => (
                         <Link
                           key={`${sig.id}-${ref.id}`}
                           to={ref.route}

@@ -204,6 +204,17 @@ export default function Home() {
       {isManagerPlus && availableCurrencies.length > 1 && (
         <div className="mb-6 flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{t.common.currency}</span>
+          <button
+            type="button"
+            onClick={() => setSelectedCurrency(null)}
+            className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+              !selectedCurrency
+                ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-500/10 dark:text-indigo-200"
+                : "border-gray-200 text-gray-600 hover:border-indigo-300 dark:border-gray-800 dark:text-gray-300"
+            }`}
+          >
+            {(t.common as any).all || "All"}
+          </button>
           {availableCurrencies.map((currency) => (
             <button
               key={currency}
@@ -252,7 +263,7 @@ export default function Home() {
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5 md:gap-6 mb-8">
+          <div className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${isManagerPlus ? "lg:grid-cols-5" : "lg:grid-cols-3"} md:gap-6 mb-8`}>
             {isManagerPlus && (
               <MetricCard
                 title={t.dashboard.totalRevenue}
@@ -290,7 +301,7 @@ export default function Home() {
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-6 mb-8">
+          <div className={`grid grid-cols-1 gap-6 ${isManagerPlus ? "xl:grid-cols-2" : ""} mb-8`}>
             {isManagerPlus && (
               <AnalyticsChart
                 title={t.dashboard.revenueTrend}
@@ -311,8 +322,8 @@ export default function Home() {
             />
           </div>
 
-          {isManagerPlus && !hasMixedCurrencies && displayCurrency && (
-            <RevenueCopilotCard currency={displayCurrency} />
+          {isManagerPlus && (
+            <RevenueCopilotCard currency={selectedCurrency || ""} />
           )}
 
           {!loading && !hasMixedCurrencies && dashboardStats?.top_packages && Array.isArray(dashboardStats.top_packages) && dashboardStats.top_packages.length > 0 && (

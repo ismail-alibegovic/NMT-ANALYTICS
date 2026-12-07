@@ -213,10 +213,22 @@ export default function Reports() {
                         {t.reports.last30Days}
                     </button>
                     {availableCurrencies.length > 1 && (
-                        <div className="flex items-center gap-2 rounded-lg border border-gray-200 p-1 dark:border-gray-800">
+                        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-gray-200 p-1 dark:border-gray-800">
+                            <button
+                                type="button"
+                                onClick={() => setSelectedCurrency(null)}
+                                className={`rounded-md px-3 py-1 text-sm font-semibold transition-colors ${
+                                    !selectedCurrency
+                                        ? 'bg-brand-500 text-white'
+                                        : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'
+                                }`}
+                            >
+                                {(t.common as any).all || 'All'}
+                            </button>
                             {availableCurrencies.map((currency) => (
                                 <button
                                     key={currency}
+                                    type="button"
                                     onClick={() => setSelectedCurrency(currency)}
                                     className={`rounded-md px-3 py-1 text-sm font-semibold transition-colors ${
                                         selectedCurrency === currency
@@ -304,7 +316,7 @@ export default function Reports() {
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{t.reports.paidCount}</p>
-                                    <p className="text-2xl font-bold text-success-600 dark:text-success-400">{overview.paid_count}</p>
+                                    <p className="text-2xl font-bold text-success-600 dark:text-success-400">{overview.paid_count ?? 0}</p>
                                 </div>
                                 <div className="w-12 h-12 rounded-full bg-success-50 dark:bg-success-950/20 flex items-center justify-center shrink-0">
                                     <svg className="w-6 h-6 text-success-600 dark:text-success-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -317,7 +329,7 @@ export default function Reports() {
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{t.reports.partiallyPaidCount}</p>
-                                    <p className="text-2xl font-bold text-warning-600 dark:text-warning-400">{overview.partially_paid_count}</p>
+                                    <p className="text-2xl font-bold text-warning-600 dark:text-warning-400">{overview.partially_paid_count ?? 0}</p>
                                 </div>
                                 <div className="w-12 h-12 rounded-full bg-warning-50 dark:bg-warning-950/20 flex items-center justify-center shrink-0">
                                     <svg className="w-6 h-6 text-warning-600 dark:text-warning-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -330,7 +342,7 @@ export default function Reports() {
                             <div className="flex items-center justify-between">
                                 <div>
                                     <p className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-1">{t.reports.unpaidCount}</p>
-                                    <p className="text-2xl font-bold text-error-600 dark:text-error-400">{overview.unpaid_count}</p>
+                                    <p className="text-2xl font-bold text-error-600 dark:text-error-400">{overview.unpaid_count ?? 0}</p>
                                 </div>
                                 <div className="w-12 h-12 rounded-full bg-error-50 dark:bg-error-950/20 flex items-center justify-center shrink-0">
                                     <svg className="w-6 h-6 text-error-600 dark:text-error-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">

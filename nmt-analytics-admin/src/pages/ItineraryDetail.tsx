@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import PageMeta from '../components/common/PageMeta';
 import Badge from '../components/ui/badge/Badge';
@@ -18,7 +18,16 @@ export default function ItineraryDetail() {
   const [data, setData] = useState<Itinerary | null>(null); const [services, setServices] = useState<(SupplierService & { supplierName: string })[]>([]);
   const [loading, setLoading] = useState(true); const [itemOpen, setItemOpen] = useState(false); const [saving, setSaving] = useState(false); const [item, setItem] = useState<CreateItineraryItem>(emptyItem);
   const [editingId, setEditingId] = useState<string | null>(null); const [editItem, setEditItem] = useState<CreateItineraryItem>(emptyItem);
-  const load = async () => { setLoading(true); try { setData(await getItinerary(id)); } catch (e: any) { showError(e?.message || c.loadError); } finally { setLoading(false); } };
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(c.loadError);
+  loadErrorRef.current = c.loadError;
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { setData(await getItinerary(id)); }
+    catch (e: any) { showErrorRef.current(e?.message || loadErrorRef.current); }
+    finally { setLoading(false); }
+  }, [id]);
   useEffect(() => {
     void load();
     void getSuppliers({ status: 'active' }).then((rows) => {
@@ -26,8 +35,9 @@ export default function ItineraryDetail() {
         .filter((service) => service.active)
         .map((service) => ({ ...service, supplierName: supplier.name }))));
     });
-  }, [id]);
-  const current = data?.versions.find((version) => version.versionNumber === data.currentVersion); const items = current?.items || [];
+  }, [load]);
+  const current = data?.versions.find((version) => version.versionNumber === data.currentVersion);
+  const items = useMemo(() => current?.items || [], [current?.items]);
   const days = useMemo(() => { const max = Math.max(1, ...items.map((row) => row.dayNumber)); return Array.from({ length: max }, (_, index) => index + 1); }, [items]);
   const netByCurrency = useMemo(() => items.reduce<Record<string, number>>((acc, row) => { acc[row.currency] = (acc[row.currency] || 0) + row.netUnitPrice * row.quantity; return acc; }, {}), [items]);
   const addItem = async () => { if (!item.supplierServiceId && !item.title?.trim()) return showError(c.itemTitleRequired); setSaving(true); try { await createItineraryItem(id, { ...item, dayNumber: Number(item.dayNumber), quantity: Number(item.quantity), netUnitPrice: Number(item.netUnitPrice || 0), markupPercent: Number(item.markupPercent || 0) }); success(c.itemSaved); setItemOpen(false); setItem({ ...emptyItem, dayNumber: item.dayNumber, currency: data?.currency || 'BAM' }); await load(); } catch (e: any) { showError(e?.message || c.saveError); } finally { setSaving(false); } };

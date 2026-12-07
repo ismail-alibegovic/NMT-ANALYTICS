@@ -1,5 +1,5 @@
 import QuotationBookingPanel from '../components/quotations/QuotationBookingPanel';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import PageMeta from '../components/common/PageMeta';
 import Badge from '../components/ui/badge/Badge';
@@ -37,12 +37,17 @@ export default function QuotationDetail() {
   const [editingItem, setEditingItem] = useState<QuotationItem | null>(null);
   const [itemForm, setItemForm] = useState<CreateQuotationItem>({ ...emptyItem });
 
-  const load = async () => {
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(c.loadError);
+  loadErrorRef.current = c.loadError;
+
+  const load = useCallback(async () => {
     setLoading(true);
-    try { setData(await getQuotation(id)); } catch (e: any) { showError(e?.message || c.loadError); }
+    try { setData(await getQuotation(id)); } catch (e: any) { showErrorRef.current(e?.message || loadErrorRef.current); }
     finally { setLoading(false); }
-  };
-  useEffect(() => { void load(); }, [id]);
+  }, [id]);
+  useEffect(() => { void load(); }, [load]);
 
   const mutationError = (e: any) => {
     const code = e?.code || e?.response?.data?.code;

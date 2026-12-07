@@ -438,7 +438,7 @@ export default function Reservations() {
       key: 'actions',
       header: w.actions,
       render: (_, res) => (
-        <div className="flex flex-wrap gap-1 justify-end">
+        <div className="flex flex-wrap gap-1 justify-end min-w-[220px]">
           <Button
             size="sm"
             variant="outline"
@@ -450,7 +450,8 @@ export default function Reservations() {
           {!isAgent && (
           <Button
             size="sm"
-            className="bg-brand-500 hover:bg-brand-600 text-white text-xs px-2 py-1 whitespace-nowrap"
+            variant="outline"
+            className="text-xs px-2 py-1 whitespace-nowrap border-brand-200 text-brand-700 hover:bg-brand-50 dark:border-brand-500/40 dark:text-brand-300 dark:hover:bg-brand-500/10"
             onClick={() => handleOpenPaymentModal(res)}
           >
             {w.payments}

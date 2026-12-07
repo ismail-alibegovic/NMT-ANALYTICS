@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import PageMeta from '../components/common/PageMeta';
 import PageToolbar from '../components/ui/PageToolbar';
 import EmptyState from '../components/ui/EmptyState';
@@ -37,17 +37,26 @@ export default function Suppliers() {
   const [supplierForm, setSupplierForm] = useState<CreateSupplier>(emptySupplier);
   const [serviceForm, setServiceForm] = useState<CreateSupplierService>(emptyService);
 
-  const load = async (nextSearch = search, nextCategory = category) => {
+  const searchRef = useRef(search);
+  searchRef.current = search;
+  const categoryRef = useRef(category);
+  categoryRef.current = category;
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
+  const loadErrorRef = useRef(c.loadError);
+  loadErrorRef.current = c.loadError;
+
+  const load = useCallback(async (nextSearch = searchRef.current, nextCategory = categoryRef.current) => {
     setLoading(true);
     try {
       const rows = await getSuppliers({ search: nextSearch, category: nextCategory });
       setSuppliers(rows);
       setSelectedId((current) => rows.some((row) => row.id === current) ? current : rows[0]?.id || null);
-    } catch (err: any) { showError(err?.message || c.loadError); }
+    } catch (err: any) { showErrorRef.current(err?.message || loadErrorRef.current); }
     finally { setLoading(false); }
-  };
+  }, []);
 
-  useEffect(() => { void load('', ''); }, []);
+  useEffect(() => { void load('', ''); }, [load]);
   const selected = useMemo(() => suppliers.find((supplier) => supplier.id === selectedId) || null, [suppliers, selectedId]);
   const categoryLabel = (value: string) => c.categories[value as keyof typeof c.categories] || value;
   const unitLabel = (value: string) => c.units[value as keyof typeof c.units] || value;

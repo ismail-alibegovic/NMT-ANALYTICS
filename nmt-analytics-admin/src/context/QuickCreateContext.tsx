@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
-import QuickCreateModal from "../components/common/QuickCreateModal";
+import { createContext, lazy, Suspense, useContext, useState, type ReactNode } from "react";
+
+const QuickCreateModal = lazy(() => import("../components/common/QuickCreateModal"));
 
 type QuickCreateContextValue = {
   openQuickCreate: () => void;
@@ -13,7 +14,11 @@ export function QuickCreateProvider({ children }: { children: ReactNode }) {
   return (
     <QuickCreateContext.Provider value={{ openQuickCreate: () => setIsOpen(true) }}>
       {children}
-      <QuickCreateModal isOpen={isOpen} onClose={() => setIsOpen(false)} />
+      {isOpen && (
+        <Suspense fallback={null}>
+          <QuickCreateModal isOpen={isOpen} onClose={() => setIsOpen(false)} />
+        </Suspense>
+      )}
     </QuickCreateContext.Provider>
   );
 }

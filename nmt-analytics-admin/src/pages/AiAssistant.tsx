@@ -50,6 +50,19 @@ export default function AiAssistant() {
     );
   }, [platformModels, platformProviders, selectedProviderId]);
 
+  if (aiEntitled === null) {
+    return (
+      <div className="mx-auto max-w-4xl py-10">
+        <PageMeta title={`${a.pageTitle} | Travline`} description={a.pageDescription} />
+        <div className="space-y-4 rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-900">
+          <div className="h-6 w-48 animate-pulse rounded bg-gray-200 dark:bg-gray-800" />
+          <div className="h-4 w-72 animate-pulse rounded bg-gray-100 dark:bg-gray-800/70" />
+          <div className="h-32 w-full animate-pulse rounded-xl bg-gray-100 dark:bg-gray-800/50" />
+        </div>
+      </div>
+    );
+  }
+
   if (aiEntitled === false) {
     return (
       <div className="mx-auto max-w-2xl py-10">
@@ -150,13 +163,15 @@ export default function AiAssistant() {
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={startNewChat}
-                className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
-              >
-                {a.newChat}
-              </button>
+              {!sidebarOpen && (
+                <button
+                  type="button"
+                  onClick={startNewChat}
+                  className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+                >
+                  {a.newChat}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowDiagnostics(!showDiagnostics)}

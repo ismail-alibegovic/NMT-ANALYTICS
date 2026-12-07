@@ -203,11 +203,13 @@ export default function ExecutiveSignalsCard() {
         ) : (
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {visibleSignals.map((sig) => {
+              const refs = Array.isArray(sig.entityRefs) ? sig.entityRefs : [];
+              const actions = Array.isArray(sig.recommendedActions) ? sig.recommendedActions : [];
               const title = signalTypes[sig.signalType] || sig.title;
-              const openLink = sig.entityRefs[0]?.route || sig.recommendedActions.find((a) => a.kind === 'open_entity')?.route || '/dashboard';
-              const askAction = sig.recommendedActions.find((a) => a.kind === 'ask_ai');
-              const prepAction = sig.recommendedActions.find((a) => a.kind === 'prepare_action');
-              const workflowAction = sig.recommendedActions.find((a) => a.kind === 'start_workflow');
+              const openLink = refs[0]?.route || actions.find((a) => a.kind === 'open_entity')?.route || '/dashboard';
+              const askAction = actions.find((a) => a.kind === 'ask_ai');
+              const prepAction = actions.find((a) => a.kind === 'prepare_action');
+              const workflowAction = actions.find((a) => a.kind === 'start_workflow');
               const workflowLabels = ((t as any).aiWorkflows?.signalActions || {}) as Record<string, string>;
               const askPrompt = lang === 'en' ? askAction?.promptEn : askAction?.promptBs;
               const prepPrompt = lang === 'en' ? prepAction?.promptEn : prepAction?.promptBs;
@@ -251,9 +253,9 @@ export default function ExecutiveSignalsCard() {
                               .join(' · ')}
                           </p>
                         )}
-                        {sig.entityRefs.length > 0 && (
+                        {refs.length > 0 && (
                           <div className="flex flex-wrap gap-1.5">
-                            {sig.entityRefs.map((ref) => (
+                            {refs.map((ref) => (
                               <Link
                                 key={`${sig.id}-${ref.id}`}
                                 to={ref.route}
@@ -296,7 +298,7 @@ export default function ExecutiveSignalsCard() {
                             void ai.startWorkflow({
                               templateKey: workflowAction.workflowTemplate!,
                               entityType: workflowAction.entityType || null,
-                              entityId: workflowAction.entityId || sig.entityRefs[0]?.id || null,
+                              entityId: workflowAction.entityId || refs[0]?.id || null,
                               signalKey: workflowAction.signalKey || sig.id,
                               openPanel: true,
                             })

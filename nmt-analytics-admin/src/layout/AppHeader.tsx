@@ -1,15 +1,18 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { Link, useLocation } from "react-router";
 import { useSidebar } from "../context/SidebarContext";
 import LanguageToggleButton from "../components/common/LanguageToggleButton";
 import { ThemeToggleButton } from "../components/common/ThemeToggleButton";
-import GlobalSearch from "../components/common/GlobalSearch";
 import NotificationDropdown from "../components/header/NotificationDropdown";
+
+const GlobalSearch = lazy(() => import("../components/common/GlobalSearch"));
 import UserDropdown from "../components/header/UserDropdown";
 import { useT } from "../lib/i18n/context";
 import { PlusIcon } from "../icons";
 import { useQuickCreate } from "../context/QuickCreateContext";
+import { useOptionalApp } from "../context/AppContext";
+import { hasAccess } from "../types/roles";
 import GlobalAiTrigger from "../components/ai/GlobalAiTrigger";
 import { resolveAiContextFromLocation } from "../lib/aiContextResolver";
 
@@ -18,6 +21,8 @@ const AppHeader: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   const { isMobileOpen, toggleSidebar, toggleMobileSidebar, activeScope } = useSidebar();
+  const appCtx = useOptionalApp();
+  const canCreate = appCtx === null ? true : hasAccess("agent", appCtx.userContext?.role);
   const { t } = useT();
   const { openQuickCreate } = useQuickCreate();
   const location = useLocation();
@@ -102,11 +107,11 @@ const AppHeader: React.FC = () => {
           </button>
           )}
 
-          <Link to="/" className="flex items-center gap-2 lg:hidden">
+          <Link to="/home" className="flex items-center gap-2 lg:hidden">
             <img
-              src="/images/brand/Travline.png"
+              src="/images/brand/travline-icon.svg"
               alt="Travline"
-              className="h-7 w-auto rounded-md object-contain"
+              className="h-8 w-8 shrink-0 rounded-lg object-contain"
             />
             <span className="text-lg font-bold text-gray-900 dark:text-white">
               Travline
@@ -163,7 +168,7 @@ const AppHeader: React.FC = () => {
               </span>
             </button>
             {routeContextLabel && (
-              <span className="hidden 2xl:inline-flex shrink-0 items-center rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+              <span className="hidden xl:inline-flex shrink-0 items-center rounded-md bg-gray-100 px-2 py-1 text-xs font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
                 {routeContextLabel}
               </span>
             )}
@@ -175,16 +180,20 @@ const AppHeader: React.FC = () => {
           } items-center justify-between w-full gap-3 px-4 py-3 lg:w-auto lg:flex shadow-theme-md lg:justify-end lg:px-0 lg:py-0 lg:shadow-none`}
         >
           <div className="flex items-center gap-2 shrink-0">
-            <GlobalAiTrigger />
-            <button
-              type="button"
-              onClick={openQuickCreate}
-              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-600 active:translate-y-px"
-              aria-label={t.quickCreate.title}
-            >
-              <PlusIcon className="size-4 shrink-0" />
-              <span className="hidden xl:inline whitespace-nowrap">{t.quickCreate.title}</span>
-            </button>
+            <div className="hidden lg:block">
+              <GlobalAiTrigger />
+            </div>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openQuickCreate}
+                className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand-500 px-3 text-sm font-semibold text-white transition-colors hover:bg-brand-600 active:translate-y-px"
+                aria-label={t.quickCreate.title}
+              >
+                <PlusIcon className="size-4 shrink-0" />
+                <span className="hidden xl:inline whitespace-nowrap">{t.quickCreate.title}</span>
+              </button>
+            )}
             <ThemeToggleButton />
             <LanguageToggleButton />
             <NotificationDropdown />
@@ -193,7 +202,11 @@ const AppHeader: React.FC = () => {
         </div>
       </div>
 
-      <GlobalSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+      {isSearchOpen && (
+        <Suspense fallback={null}>
+          <GlobalSearch isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
+        </Suspense>
+      )}
     </header>
   );
 };

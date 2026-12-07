@@ -132,9 +132,7 @@ export default function Profile() {
             <PageToolbar
                 title={t.profile.pageTitle}
                 description={t.profile.pageDescription}
-                searchValue=""
-                onSearchChange={() => { }}
-                searchPlaceholder=""
+                hideSearch
             />
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">

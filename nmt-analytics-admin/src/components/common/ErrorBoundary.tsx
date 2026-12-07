@@ -131,35 +131,35 @@ class ErrorBoundary extends Component<Props, State> {
                 {this.state.errorId}
               </p>
             )}
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-md transition-colors"
+                className="w-full rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-brand-700"
               >
                 {copy.refreshPage}
               </button>
               <button
                 type="button"
-                onClick={this.handleGoToLogin}
-                className="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-2 px-4 rounded-md transition-colors"
-              >
-                {copy.goToLogin}
-              </button>
-              <button
-                type="button"
                 onClick={() => this.setState({ hasError: false, error: undefined, copied: false })}
-                className="w-full bg-gray-200 hover:bg-gray-300 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-800 dark:text-white font-medium py-2 px-4 rounded-md transition-colors"
+                className="w-full rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
               >
                 {copy.tryAgain}
               </button>
+              <button
+                type="button"
+                onClick={this.handleGoToLogin}
+                className="w-full rounded-lg px-4 py-2 text-sm font-medium text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-800 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
+              >
+                {copy.goToLogin}
+              </button>
             </div>
             {process.env.NODE_ENV === 'development' && this.state.error && (
-              <div className="mt-4 text-left">
+              <div className="mt-4 border-t border-gray-200 pt-4 text-left dark:border-gray-700">
                 <button
                   type="button"
                   onClick={this.handleCopyErrorDetails}
-                  className="w-full bg-purple-600 hover:bg-purple-700 text-white font-medium py-2 px-4 rounded-md transition-colors mb-2"
+                  className="mb-2 w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-2 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
                 >
                   {this.state.copied ? copy.copiedDetails : copy.copyDetails}
                 </button>
