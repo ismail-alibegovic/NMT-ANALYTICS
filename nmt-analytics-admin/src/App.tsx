@@ -4,9 +4,10 @@ import PageSkeleton from "./components/common/PageSkeleton";
 import ErrorBoundary from "./components/common/ErrorBoundary";
 import AuthGuard from "./components/auth/AuthGuard";
 import { ModuleGuard } from "./components/auth/ModuleGuard";
-import AppLayout from "./layout/AppLayout";
 import PortalGuard from "./components/auth/PortalGuard";
 import "./index.css";
+
+const AppLayout = lazy(() => import("./layout/AppLayout"));
 
 const LandingPage = lazy(() => import("./pages/LandingPage"));
 const SignIn = lazy(() => import("./pages/AuthPages/SignIn"));
@@ -33,6 +34,9 @@ const Departures = lazy(() => import("./pages/admin/Departures"));
 const DepartureDetail = lazy(() => import("./pages/DepartureDetail"));
 const UnifiedPayments = lazy(() => import("./pages/admin/UnifiedPayments"));
 const Reports = lazy(() => import("./pages/Reports"));
+const Academy = lazy(() => import("./pages/Academy"));
+const AiSettings = lazy(() => import("./pages/admin/AiSettings"));
+const AiAssistant = lazy(() => import("./pages/AiAssistant"));
 const Integrations = lazy(() => import("./pages/admin/Integrations"));
 const Settings = lazy(() => import("./pages/admin/Settings"));
 const PublicForms = lazy(() => import("./pages/admin/PublicForms"));
@@ -128,7 +132,7 @@ export default function App() {
           <Route path="/portal/settings" element={<SuspenseWrapper><PortalSettings /></SuspenseWrapper>} />
         </Route>
 
-        <Route element={<AuthGuard><AppLayout /></AuthGuard>}>
+        <Route element={<AuthGuard><Suspense fallback={<PageSkeleton />}><AppLayout /></Suspense></AuthGuard>}>
           <Route path="/home" element={<SuspenseWrapper><HomeHub /></SuspenseWrapper>} />
           <Route path="/sales" element={<SuspenseWrapper><SalesScope /></SuspenseWrapper>} />
           <Route path="/operations" element={<SuspenseWrapper><OperationsScope /></SuspenseWrapper>} />
@@ -150,8 +154,11 @@ export default function App() {
           <Route path="/departures/:id" element={<SuspenseWrapper><DepartureDetail /></SuspenseWrapper>} />
           <Route path="/payments" element={<SuspenseWrapper><ModuleGuard moduleKey="payments"><UnifiedPayments /></ModuleGuard></SuspenseWrapper>} />
           <Route path="/reports" element={<SuspenseWrapper><ModuleGuard moduleKey="analytics" fallback={<NotFoundClientOnly />}><Reports /></ModuleGuard></SuspenseWrapper>} />
+          <Route path="/academy" element={<SuspenseWrapper><Academy /></SuspenseWrapper>} />
+          <Route path="/ai-assistant" element={<SuspenseWrapper><AiAssistant /></SuspenseWrapper>} />
           <Route path="/integrations" element={<SuspenseWrapper><ModuleGuard moduleKey="integrations" fallback={<NotFoundClientOnly />}><Integrations /></ModuleGuard></SuspenseWrapper>} />
           <Route path="/settings" element={<SuspenseWrapper><Settings /></SuspenseWrapper>} />
+          <Route path="/settings/ai" element={<SuspenseWrapper><AiSettings /></SuspenseWrapper>} />
           <Route path="/settings/public-forms" element={<SuspenseWrapper><PublicForms /></SuspenseWrapper>} />
           <Route path="/settings/pdf-templates" element={<SuspenseWrapper><PdfTemplateEditor /></SuspenseWrapper>} />
           <Route path="/admin/audit-logs" element={<SuspenseWrapper><AuditLogs /></SuspenseWrapper>} />

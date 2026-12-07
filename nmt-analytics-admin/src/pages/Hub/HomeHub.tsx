@@ -1,5 +1,7 @@
 import QuickStart from "../../components/hub/QuickStart";
-import { useEffect, useMemo, useState } from "react";
+import DashboardIntelligenceCard from "../../components/dashboard/DashboardIntelligenceCard";
+import ActiveWorkflowsCard from "../../components/dashboard/ActiveWorkflowsCard";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { Link } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
@@ -11,7 +13,7 @@ import {
 } from "../../api/analytics";
 import { getDepartures, getReadinessSummary } from "../../api/departures";
 import { getReservations, type Reservation } from "../../api/reservations";
-import { getPaymentDashboard, type PaymentDashboardMetric } from "../../api/payments";
+import { getPaymentDashboard, type PaymentDashboardMetric, type PaymentDashboardResponse } from "../../api/payments";
 import {
   ArrowRightIcon,
   PlusIcon,
@@ -19,14 +21,10 @@ import {
   DollarLineIcon,
   TableIcon,
   BoxIconLine,
-  PieChartIcon,
-  UserCircleIcon,
-  GroupIcon,
   CheckCircleIcon,
-  LockIcon,
 } from "../../icons";
 import { useApp } from "../../context/AppContext";
-import { hasAccess, UserRole } from "../../types/roles";
+import { hasAccess } from "../../types/roles";
 import { useT } from "../../lib/i18n/context";
 import { logger } from "../../utils/logger";
 import { useQuickCreate } from "../../context/QuickCreateContext";
@@ -37,6 +35,8 @@ type PaymentRow = {
   packageName: string;
   amount: string;
   daysOpen: number;
+  isOverdue: boolean;
+  dueLabel: string;
   href: string;
 };
 
@@ -84,14 +84,8 @@ const fmtCurrency = (n: number | null | undefined, lang: Lang = "bs", currency =
   if (n == null || Number.isNaN(n)) return "\u2014";
   const code = (currency || "BAM").toUpperCase();
   if (code === "BAM") return lang === "bs" ? `${groupInt(n, "bs")} KM` : `KM ${groupInt(n, "en")}`;
+  if (code === "USD") return `$${groupInt(n, lang)}`;
   return lang === "bs" ? `${groupInt(n, "bs")} ${code}` : `${code} ${groupInt(n, "en")}`;
-};
-
-const fmtCompact = (n: number | null | undefined) => {
-  if (n == null || Number.isNaN(n)) return "\u2014";
-  const abs = Math.abs(n);
-  if (abs >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
-  return String(Math.round(n));
 };
 
 const fmtNumber = (n: number | null | undefined, lang: Lang = "bs") => {
@@ -99,11 +93,14 @@ const fmtNumber = (n: number | null | undefined, lang: Lang = "bs") => {
   return groupInt(n, lang);
 };
 
-/** "petak, 31. juli" / "Friday, 31 July" */
-const fmtDateLine = (d: Date, lang: Lang) =>
-  lang === "bs"
-    ? `${BS_DAYS[d.getDay()]}, ${d.getDate()}. ${BS_MONTHS[d.getMonth()]}`
-    : d.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" });
+/** "Srijeda, 25. novembar" / "Wednesday, 25 November" */
+const fmtDateLine = (d: Date, lang: Lang) => {
+  if (lang === "bs") {
+    const day = BS_DAYS[d.getDay()];
+    return `${day.charAt(0).toUpperCase()}${day.slice(1)}, ${d.getDate()}. ${BS_MONTHS[d.getMonth()]}`;
+  }
+  return d.toLocaleDateString("en-US", { weekday: "long", day: "numeric", month: "long" });
+};
 
 const fmtMonthShort = (d: Date, lang: Lang) =>
   lang === "bs" ? BS_MONTHS_SHORT[d.getMonth()] : d.toLocaleDateString("en-US", { month: "short" });
@@ -130,7 +127,7 @@ const relativeDayLabel = (iso: string, lang: Lang) => {
 /* ───────────────────────── Neumorphic primitives ───────────────────────── */
 
 const neuCard =
-  "relative rounded-2xl border border-gray-200/80 bg-white/95 shadow-sm transition-all dark:border-gray-800/80 dark:bg-white/[0.03]";
+  "relative rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-gray-900";
 
 const neuInset =
   "rounded-xl bg-gray-50/80 dark:bg-white/[0.04]";
@@ -166,7 +163,8 @@ const ComboChart: React.FC<{
   height?: number;
   barColor?: string;
   lineColor?: string;
-}> = ({ bars, line, height = 96, barColor = "#c7cfe0", lineColor = "#465fff" }) => {
+  ariaLabel?: string;
+}> = ({ bars, line, height = 96, barColor = "#c7cfe0", lineColor = "#465fff", ariaLabel = "Bookings trend" }) => {
   const width = 640;
   const n = Math.max(bars.length, line.length);
   if (!n) return null;
@@ -191,7 +189,7 @@ const ComboChart: React.FC<{
   const last = lineCoords[lineCoords.length - 1];
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" role="img" aria-label="Bookings trend" className="block w-full">
+    <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" role="img" aria-label={ariaLabel} className="block w-full">
       <defs>
         <linearGradient id="bookLine" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={lineColor} stopOpacity={0.18} />
@@ -239,18 +237,19 @@ const HomeHub: React.FC = () => {
   const { userContext } = useApp();
   const { t, lang } = useT();
   const hub = t.hub;
+  const hubRef = useRef(hub);
+  hubRef.current = hub;
   const { openQuickCreate } = useQuickCreate();
 
   const [overview, setOverview] = useState<OverviewAnalyticsV2 | null>(null);
   const [departures, setDepartures] = useState<any[]>([]);
   const [revenue, setRevenue] = useState<RevenueSeriesDataPoint[]>([]);
-  const [watchPayments, setWatchPayments] = useState<PaymentRow[]>([]);
+  const [paymentDashboard, setPaymentDashboard] = useState<PaymentDashboardResponse | null>(null);
   const [pendingReservations, setPendingReservations] = useState(0);
   const [pendingReservationRows, setPendingReservationRows] = useState<Reservation[]>([]);
-  const [overdueCount, setOverdueCount] = useState(0);
-  const [overdueReservations, setOverdueReservations] = useState<PaymentDashboardMetric[]>([]);
   const [readinessAlerts, setReadinessAlerts] = useState<ReadinessAlert[]>([]);
   const [queueError, setQueueError] = useState(false);
+  const [financeError, setFinanceError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [bookingsTab, setBookingsTab] = useState<"upcoming" | "past">("upcoming");
   const [selectedCurrency, setSelectedCurrency] = useState<string | null>(null);
@@ -259,39 +258,39 @@ const HomeHub: React.FC = () => {
   const orgName = userContext?.org?.name;
   const showFinance = hasAccess("manager", role);
 
-  const now = new Date();
+  const now = useMemo(() => new Date(), []);
   const greeting = useMemo(() => {
     const h = now.getHours();
     if (h < 5) return hub.good_night;
     if (h < 12) return hub.good_morning;
     if (h < 18) return hub.good_afternoon;
     return hub.good_evening;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hub.good_night, hub.good_morning, hub.good_afternoon, hub.good_evening]);
+  }, [now, hub.good_night, hub.good_morning, hub.good_afternoon, hub.good_evening]);
 
   const dateLine = fmtDateLine(now, lang);
 
   useEffect(() => {
     let active = true;
     (async () => {
+      const h = hubRef.current;
       try {
         const today = new Date();
         const todayISO = today.toISOString().split("T")[0];
         const fortnightAgo = new Date(today.getTime() - 14 * 86_400_000).toISOString().split("T")[0];
         const monetaryFilters = selectedCurrency ? { currency: selectedCurrency } : {};
 
-        const [ov, deps, rev, paymentsDashboard, pending, readinessSummaryRes] = await Promise.allSettled([
-          getAnalyticsOverviewV2({ from: fortnightAgo, to: todayISO, ...monetaryFilters }),
-          getDepartures({ status: "active", dateFrom: todayISO, limit: 12 }),
-          getRevenueSeries({ from: fortnightAgo, to: todayISO, bucket: "daily", ...monetaryFilters }),
-          showFinance ? getPaymentDashboard() : Promise.resolve(null),
+        const [ov, deps, rev, paymentsDashboardRes, pending, readinessSummaryRes] = await Promise.allSettled([
+          showFinance ? getAnalyticsOverviewV2({ from: fortnightAgo, to: todayISO, ...monetaryFilters }) : Promise.resolve(null),
+          getDepartures({ status: "active", limit: 20 }),
+          showFinance ? getRevenueSeries({ from: fortnightAgo, to: todayISO, bucket: "daily", ...monetaryFilters }) : Promise.resolve([]),
+          showFinance ? getPaymentDashboard(selectedCurrency || undefined) : Promise.resolve(null),
           getReservations({ status: "pending", limit: 3 }),
           getReadinessSummary(todayISO, 12),
         ]);
 
         if (!active) return;
-        if (ov.status === "fulfilled") setOverview(ov.value);
-        if (deps.status === "fulfilled") setDepartures((deps.value as any)?.data || []);
+        setOverview(ov.status === "fulfilled" ? ov.value : null);
+        setDepartures(deps.status === "fulfilled" ? ((deps.value as any)?.data || []) : []);
 
         if (readinessSummaryRes.status === "fulfilled") {
           const departureSummaries = readinessSummaryRes.value?.departures || [];
@@ -304,64 +303,59 @@ const HomeHub: React.FC = () => {
           const alerts: ReadinessAlert[] = [];
 
           for (const row of nearDeparturesList) {
-            const label = row.departureLabel || hub.untitledDeparture;
+            const label = row.departureLabel || h.untitledDeparture;
 
-            // 1. Unconfirmed suppliers (manager-only, populated if user can view suppliers)
             if ((row.supplierIssues || 0) > 0) {
               alerts.push({
                 id: `suppliers-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertSupplierConfirmations.replace("{count}", String(row.supplierIssues)),
+                label: h.alertSupplierConfirmations.replace("{count}", String(row.supplierIssues)),
                 urgency: "attention",
                 href: `/departures/${row.departureId}?tab=finance`,
               });
             }
 
-            // 2. Flight unconfigured
             if (row.hasFlight && !row.flightConfigured) {
               alerts.push({
                 id: `flight-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertFlightMissing,
+                label: h.alertFlightMissing,
                 urgency: "urgent",
                 href: `/departures/${row.departureId}?tab=overview`,
               });
             }
 
-            // 3. Document issues
             if (row.needTravelDocuments && (row.documentIssues || 0) > 0) {
               alerts.push({
                 id: `documents-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertDocumentsAttention.replace("{count}", String(row.documentIssues)),
+                label: h.alertDocumentsAttention.replace("{count}", String(row.documentIssues)),
                 urgency: "urgent",
                 href: `/departures/${row.departureId}?tab=passengers`,
               });
             }
 
-            // 4. Seating unassigned (bus transport)
             if (row.hasBusTransport && (row.unassignedSeats || 0) > 0) {
               alerts.push({
                 id: `seating-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertSeatingUnassigned.replace("{count}", String(row.unassignedSeats)),
+                label: h.alertSeatingUnassigned.replace("{count}", String(row.unassignedSeats)),
                 urgency: "attention",
                 href: `/departures/${row.departureId}?tab=passengers`,
               });
             }
 
-            // 5. Accommodation
             if (row.hasAccommodation) {
               if (!row.accommodationConfigured) {
                 alerts.push({
                   id: `rooming-config-${row.departureId}`,
                   departureId: row.departureId,
                   departureLabel: label,
-                  label: hub.alertRoomingMissingConfig,
+                  label: h.alertRoomingMissingConfig,
                   urgency: "attention",
                   href: `/departures/${row.departureId}?tab=hotels`,
                 });
@@ -371,7 +365,7 @@ const HomeHub: React.FC = () => {
                     id: `group-split-${row.departureId}`,
                     departureId: row.departureId,
                     departureLabel: label,
-                    label: hub.alertGroupSplit.replace("{count}", String(row.splitOrPartialGroups)),
+                    label: h.alertGroupSplit.replace("{count}", String(row.splitOrPartialGroups)),
                     urgency: "attention",
                     href: `/departures/${row.departureId}?tab=hotels`,
                   });
@@ -381,7 +375,7 @@ const HomeHub: React.FC = () => {
                     id: `rooming-unassigned-${row.departureId}`,
                     departureId: row.departureId,
                     departureLabel: label,
-                    label: hub.alertRoomingUnassigned.replace("{count}", String(row.unassignedAccommodation)),
+                    label: h.alertRoomingUnassigned.replace("{count}", String(row.unassignedAccommodation)),
                     urgency: "attention",
                     href: `/departures/${row.departureId}?tab=hotels`,
                   });
@@ -389,13 +383,12 @@ const HomeHub: React.FC = () => {
               }
             }
 
-            // 6. Capacity full
             if (row.isCapacityFull && (row.capacity || 0) > 0) {
               alerts.push({
                 id: `capacity-${row.departureId}`,
                 departureId: row.departureId,
                 departureLabel: label,
-                label: hub.alertCapacityFull
+                label: h.alertCapacityFull
                   .replace("{booked}", String(row.booked || 0))
                   .replace("{capacity}", String(row.capacity || 0)),
                 urgency: "normal",
@@ -409,43 +402,30 @@ const HomeHub: React.FC = () => {
           setReadinessAlerts(alerts.slice(0, 4));
         }
 
-        if (rev.status === "fulfilled") setRevenue(rev.value || []);
+        setRevenue(rev.status === "fulfilled" ? (rev.value || []) : []);
         if (pending.status === "fulfilled") {
           setPendingReservations(pending.value.total);
           setPendingReservationRows(pending.value.data || []);
+        } else {
+          setPendingReservations(0);
+          setPendingReservationRows([]);
         }
         setQueueError(
           deps.status === "rejected" ||
           pending.status === "rejected" ||
           readinessSummaryRes.status === "rejected" ||
-          (showFinance && paymentsDashboard.status === "rejected")
+          (showFinance && paymentsDashboardRes.status === "rejected")
         );
-        [ov, deps, rev, paymentsDashboard, pending, readinessSummaryRes].forEach((result) => {
+        setFinanceError(
+          showFinance && (ov.status === "rejected" || rev.status === "rejected" || paymentsDashboardRes.status === "rejected")
+        );
+        [ov, deps, rev, paymentsDashboardRes, pending, readinessSummaryRes].forEach((result) => {
           if (result.status === "rejected") logger.error("[HomeHub] partial load failed", result.reason);
         });
-        if (paymentsDashboard.status === "fulfilled" && paymentsDashboard.value) {
-          setOverdueCount(paymentsDashboard.value.metrics.overdueCount || 0);
-          setOverdueReservations(paymentsDashboard.value.overdueReservations || []);
-          const rows = (paymentsDashboard.value.overdueReservations || [])
-            .slice(0, 4)
-            .map((r) => {
-              const departureDate = new Date(r.departureDate);
-              const daysOpen = Number.isNaN(departureDate.getTime())
-                ? 0
-                : Math.max(0, Math.round((Date.now() - departureDate.getTime()) / 86_400_000));
-              return {
-                id: r.id,
-                customerName: r.customerName,
-                packageName: r.packageName,
-                amount: fmtCurrency(r.balanceDue, lang, r.currency || hubCurrency),
-                daysOpen,
-                href: `/reservations/${r.id}`,
-              } as PaymentRow;
-            });
-          setWatchPayments(rows);
-        }
+        setPaymentDashboard(paymentsDashboardRes.status === "fulfilled" ? paymentsDashboardRes.value : null);
       } catch (err) {
         logger.error("[HomeHub] load failed", err);
+        if (active) setFinanceError(showFinance);
       } finally {
         if (active) setLoading(false);
       }
@@ -453,7 +433,7 @@ const HomeHub: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [showFinance, lang, selectedCurrency]);
+  }, [showFinance, selectedCurrency]);
 
   const allDepartures = useMemo(
     () =>
@@ -477,31 +457,73 @@ const HomeHub: React.FC = () => {
     [allDepartures, now]
   );
 
-  const availableCurrencies = overview?.availableCurrencies || [];
-  const hasMixedCurrencies = Boolean((overview?.multiCurrency || availableCurrencies.length > 1) && !selectedCurrency);
-  const canShowMoney = !hasMixedCurrencies;
+  const availableCurrencies = useMemo(() => {
+    const set = new Set<string>();
+    (overview?.availableCurrencies || []).forEach((c) => set.add(c));
+    (paymentDashboard?.availableCurrencies || []).forEach((c) => set.add(c));
+    return Array.from(set).sort();
+  }, [overview?.availableCurrencies, paymentDashboard?.availableCurrencies]);
+  const hasMixedCurrencies = Boolean((overview?.multiCurrency || paymentDashboard?.multiCurrency || availableCurrencies.length > 1) && !selectedCurrency);
+  const canShowMoney = !hasMixedCurrencies && !financeError;
   const revenuePoints = useMemo(() => canShowMoney ? revenue.map((p) => p.total_paid_sum || 0) : [], [canShowMoney, revenue]);
   const grossPoints = useMemo(() => canShowMoney ? revenue.map((p) => p.total_amount_sum || 0) : [], [canShowMoney, revenue]);
-  const hubCurrency = selectedCurrency || overview?.currency || (availableCurrencies.length === 1 ? availableCurrencies[0] : (userContext?.org as any)?.currency || "BAM");
-  const openBalance = canShowMoney ? overview?.total_balance_sum : null;
+  const hubCurrency = selectedCurrency || paymentDashboard?.currency || overview?.currency || (availableCurrencies.length === 1 ? availableCurrencies[0] : (userContext?.org as any)?.currency || "BAM");
+
+  const openBalanceItems = useMemo<PaymentDashboardMetric[]>(() => {
+    if (!paymentDashboard) return [];
+    return paymentDashboard.openBalanceReservations ?? paymentDashboard.overdueReservations ?? [];
+  }, [paymentDashboard]);
+
+  const openBalance = useMemo<number | null>(() => {
+    if (!canShowMoney) return null;
+    if (paymentDashboard?.metrics?.openBalanceAmount !== undefined) {
+      return paymentDashboard.metrics.openBalanceAmount;
+    }
+    return overview?.total_balance_sum ?? null;
+  }, [canShowMoney, paymentDashboard, overview?.total_balance_sum]);
+
+  const openBalanceCount = useMemo(() => {
+    if (paymentDashboard?.metrics?.openBalanceCount !== undefined) {
+      return paymentDashboard.metrics.openBalanceCount;
+    }
+    if (openBalanceItems.length > 0) return openBalanceItems.length;
+    return paymentDashboard?.metrics?.overdueCount ?? 0;
+  }, [paymentDashboard, openBalanceItems]);
+
+  const watchPayments = useMemo<PaymentRow[]>(() => {
+    if (financeError || hasMixedCurrencies) return [];
+    return openBalanceItems.slice(0, 4).map((r) => {
+      const departureDate = r.departureDate ? new Date(r.departureDate) : null;
+      const isOverdue = r.isOverdue ?? Boolean(departureDate && !Number.isNaN(departureDate.getTime()) && departureDate.getTime() < Date.now());
+      const daysOpen = isOverdue && departureDate && !Number.isNaN(departureDate.getTime())
+        ? Math.max(1, Math.round((Date.now() - departureDate.getTime()) / 86_400_000))
+        : 0;
+      const dueLabel = isOverdue
+        ? `${daysOpen}d`
+        : r.departureDate
+          ? relativeDayLabel(r.departureDate, lang)
+          : "";
+      return {
+        id: r.id,
+        customerName: r.customerName,
+        packageName: r.packageName,
+        amount: fmtCurrency(r.balanceDue, lang, r.currency || hubCurrency),
+        daysOpen,
+        isOverdue,
+        dueLabel,
+        href: `/reservations/${r.id}`,
+      };
+    });
+  }, [financeError, hasMixedCurrencies, hubCurrency, lang, openBalanceItems]);
+
   const activeCount = overview?.reservations_count || 0;
   const paidCount = overview?.paid_count || 0;
-
-  const workspaces = [
-    { label: hub.finTitle, href: "/payments", icon: PieChartIcon, minRole: "manager" as UserRole },
-    { label: hub.sysTitle, href: "/admin/audit-logs", icon: LockIcon, minRole: "director" as UserRole },
-  ].filter((s) => hasAccess(s.minRole, role));
-
-  const shortcuts = [
-    { label: hub.sReservations, href: "/reservations", icon: TableIcon },
-    { label: hub.sPackages, href: "/packages", icon: BoxIconLine },
-    { label: hub.sCalendar, href: "/operations/calendar", icon: CalenderIcon },
-    { label: hub.sCustomers, href: "/customers", icon: GroupIcon },
-    { label: hub.sReports, href: "/reports", icon: PieChartIcon, minRole: "manager" as UserRole },
-    { label: hub.sBranding, href: "/settings", icon: UserCircleIcon, minRole: "director" as UserRole },
-  ].filter((s) => !s.minRole || hasAccess(s.minRole, role));
-
   const bookingsList = bookingsTab === "upcoming" ? upcoming : past;
+  const showMiniTrendChart =
+    !loading &&
+    !financeError &&
+    !hasMixedCurrencies &&
+    grossPoints.filter((pt) => Number(pt) > 0).length >= 4;
   const nearDepartures = useMemo(
     () =>
       allDepartures.filter((departure) => {
@@ -526,7 +548,7 @@ const HomeHub: React.FC = () => {
       });
     });
     if (showFinance) {
-      overdueReservations.slice(0, 2).forEach((reservation) => {
+      openBalanceItems.slice(0, 2).forEach((reservation) => {
         items.push({
           id: `overdue-${reservation.id}`,
           title: reservation.customerName,
@@ -560,53 +582,68 @@ const HomeHub: React.FC = () => {
       });
     }
     return items.slice(0, 6);
-  }, [hub.todayPendingReservations, lang, loading, nearDepartures, overdueReservations, pendingReservationRows, readinessAlerts, showFinance]);
-  const isNewOrg = !loading && overview?.reservations_count === 0 && departures.length === 0;
+  }, [hub.todayPendingReservations, hubCurrency, lang, loading, nearDepartures, openBalanceItems, pendingReservationRows, readinessAlerts, showFinance]);
+  const isNewOrg = !loading && !financeError && !queueError && overview?.reservations_count === 0 && departures.length === 0 && openBalanceCount === 0;
   return (
     <>
       <PageMeta title={`Travline — ${hub.title}`} description={hub.subtitle} />
 
-      <div className="mx-auto flex min-h-[calc(100dvh-65px)] w-full max-w-[1380px] flex-col px-4 py-5 md:px-6 md:py-6 lg:h-[calc(100dvh-130px)] lg:min-h-0 lg:overflow-hidden">
+      <div className="mx-auto flex w-full max-w-[1380px] flex-col">
           {/* ── Masthead ─────────────────────────────────────────────── */}
-          <header className="mb-6 flex items-center justify-between gap-4">
+          <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3.5">
               <span
-                className="relative inline-flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-600 text-lg font-bold text-white shadow-md shadow-brand-500/20"
+                className="relative inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-lg font-bold text-white shadow-xs"
               >
                 {(orgName || "T").charAt(0).toUpperCase()}
               </span>
               <div className="min-w-0">
-                <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-2xl font-bold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[1.75rem]">
+                <h1 className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-2xl font-bold leading-tight tracking-tight text-gray-900 dark:text-white sm:text-[1.7rem]">
                   <span>
                     {greeting}
                     <span className="text-brand-500">.</span>
                   </span>
-                  <span className="text-[0.82rem] font-medium capitalize text-gray-400 dark:text-gray-500">
+                  <span className="text-[0.82rem] font-medium text-gray-400 dark:text-gray-500">
                     {dateLine}
                   </span>
                 </h1>
-                <p className="mt-0.5 truncate text-[0.66rem] font-semibold uppercase tracking-[0.2em] text-gray-400 dark:text-gray-500">
+                <p className="mt-0.5 truncate text-[0.68rem] font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
                   {orgName || "Travline"} · {hub.title}
                 </p>
               </div>
             </div>
-            <button
-              onClick={openQuickCreate}
-              aria-label={hub.focusNewReservation}
-              className="group inline-flex size-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 text-sm font-semibold text-white shadow-sm shadow-brand-500/25 transition-all hover:bg-brand-600 hover:shadow-md hover:shadow-brand-500/30 active:scale-[0.98] sm:h-11 sm:w-auto sm:px-5 sm:py-2.5"
-            >
-              <span className="text-xl leading-none sm:hidden">+</span>
-              <PlusIcon className="hidden size-4 sm:block" />
-              <span className="hidden sm:inline">{hub.focusNewReservation}</span>
-              <ArrowRightIcon className="size-3.5 -translate-x-1 opacity-0 transition-all group-hover:translate-x-0 group-hover:opacity-100" />
-            </button>
+            {hasAccess("agent", userContext?.role) && (
+              <button
+                onClick={openQuickCreate}
+                aria-label={hub.focusNewReservation}
+                className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 text-sm font-semibold text-white shadow-xs transition-all hover:bg-brand-600 active:scale-[0.98]"
+              >
+                <PlusIcon className="size-4" />
+                <span>{hub.focusNewReservation}</span>
+              </button>
+            )}
           </header>
+
+          <DashboardIntelligenceCard variant="hub" />
+
+          <ActiveWorkflowsCard />
 
           {showFinance && availableCurrencies.length > 1 && (
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <span className="text-[0.7rem] font-semibold uppercase tracking-[0.18em] text-gray-400 dark:text-gray-500">
-                Currency
+                {t.common.currency}
               </span>
+              <button
+                type="button"
+                onClick={() => setSelectedCurrency(null)}
+                className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                  !selectedCurrency
+                    ? "bg-brand-500 text-white"
+                    : "bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-white/[0.06] dark:text-gray-300 dark:hover:bg-white/[0.1]"
+                }`}
+              >
+                {(t.common as any).all || "All"}
+              </button>
               {availableCurrencies.map((currency) => (
                 <button
                   key={currency}
@@ -623,22 +660,31 @@ const HomeHub: React.FC = () => {
             </div>
           )}
 
-          {/* ── Single-viewport 3-column grid ───────────────────────── */}
+          {/* ── Daily Operational Workspace ───────────────────────────── */}
           {isNewOrg ? <QuickStart /> : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.05fr)_300px] lg:overflow-hidden">
-            {/* ════ COL 1 — Today's work + Departures ════ */}
-            <div className="flex min-w-0 flex-col gap-5 lg:min-h-0">
-              <Panel className="flex shrink-0 flex-col overflow-hidden p-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+            {/* ════ COL 1 — Needs Attention + Upcoming Departures ════ */}
+            <div className="flex min-w-0 flex-col gap-5">
+              <Panel className="flex flex-col p-5">
                 <div className="mb-3.5 flex items-start justify-between gap-4">
                   <div>
                     <SectionLabel>{hub.needsAttentionTitle || hub.todayQueueTitle}</SectionLabel>
                     <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">{hub.needsAttentionSubtitle || hub.todayQueueSubtitle}</p>
                   </div>
-                  {!loading && !queueError && (
-                    <span className="flex size-6 items-center justify-center rounded-full bg-brand-50 text-xs font-bold tabular-nums text-brand-600 ring-4 ring-brand-500/10 dark:bg-brand-500/20 dark:text-brand-300">
-                      {todayWork.length}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {!loading && !queueError && (
+                      <span className="flex size-6 items-center justify-center rounded-full bg-brand-50 text-xs font-bold tabular-nums text-brand-600 ring-2 ring-brand-500/10 dark:bg-brand-500/20 dark:text-brand-300">
+                        {todayWork.length}
+                      </span>
+                    )}
+                    <Link
+                      to="/reservations?status=pending"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                    >
+                      {hub.viewAll}
+                      <ArrowRightIcon className="size-3" />
+                    </Link>
+                  </div>
                 </div>
                 {!loading && !queueError && (
                   <div className="mb-3.5 flex flex-wrap gap-2">
@@ -649,7 +695,7 @@ const HomeHub: React.FC = () => {
                     {showFinance && (
                       <Link to="/payments" className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200/80 bg-rose-50/70 px-2.5 py-1 text-[11px] font-semibold text-rose-800 transition-colors hover:bg-rose-100 dark:border-rose-800/40 dark:bg-rose-950/30 dark:text-rose-300">
                         <span className="size-1.5 rounded-full bg-rose-500" />
-                        {hub.attentionOutstanding}: {fmtNumber(overdueCount, lang)}
+                        {hub.attentionOutstanding}: {fmtNumber(openBalanceCount, lang)}
                       </Link>
                     )}
                     <Link to="/operations/calendar" className="inline-flex items-center gap-1.5 rounded-lg border border-brand-200/80 bg-brand-50/70 px-2.5 py-1 text-[11px] font-semibold text-brand-800 transition-colors hover:bg-brand-100 dark:border-brand-800/40 dark:bg-brand-950/30 dark:text-brand-300">
@@ -663,11 +709,11 @@ const HomeHub: React.FC = () => {
                     {[0, 1, 2].map((item) => <div key={item} className="h-12 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.04]" />)}
                   </div>
                 ) : queueError ? (
-                  <div className="flex min-h-[116px] items-center rounded-xl border border-rose-200 bg-rose-50/80 px-4 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
+                  <div className="flex min-h-[100px] items-center rounded-xl border border-rose-200 bg-rose-50/80 px-4 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">
                     {hub.needsAttentionError || hub.todayQueueError}
                   </div>
                 ) : todayWork.length === 0 ? (
-                  <div className="flex min-h-[116px] items-center gap-3 rounded-xl border border-emerald-200/60 bg-emerald-50/60 px-4 dark:border-emerald-900/30 dark:bg-emerald-500/10">
+                  <div className="flex min-h-[100px] items-center gap-3 rounded-xl border border-emerald-200/60 bg-emerald-50/60 px-4 dark:border-emerald-900/30 dark:bg-emerald-500/10">
                     <CheckCircleIcon className="size-5 text-emerald-500" />
                     <div>
                       <p className="text-sm font-semibold text-emerald-800 dark:text-emerald-300">{hub.needsAttentionClear || hub.todayQueueClear}</p>
@@ -675,7 +721,7 @@ const HomeHub: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <ul className="-mx-2 max-h-[196px] space-y-1 overflow-y-auto pr-1">
+                  <ul className="-mx-2 space-y-1">
                     {todayWork.map((item) => {
                       const Icon = item.kind === "reservation" ? TableIcon : item.kind === "departure" ? CalenderIcon : item.kind === "payment" ? DollarLineIcon : BoxIconLine;
                       const tone = item.urgency === "urgent" ? "bg-rose-50 text-rose-600 ring-1 ring-rose-200 dark:bg-rose-500/10 dark:text-rose-400 dark:ring-rose-500/20" : item.urgency === "attention" ? "bg-amber-50 text-amber-600 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:ring-amber-500/20" : "bg-brand-50 text-brand-600 ring-1 ring-brand-200 dark:bg-brand-500/10 dark:text-brand-400 dark:ring-brand-500/20";
@@ -696,45 +742,50 @@ const HomeHub: React.FC = () => {
                 )}
               </Panel>
 
-              {/* Bookings panel */}
-              <Panel className="flex min-h-0 flex-1 flex-col p-5">
-                <div className="mb-3.5 flex shrink-0 items-center justify-between gap-4">
+              {/* Departures list */}
+              <Panel className="flex flex-col p-5">
+                <div className="mb-3.5 flex flex-wrap items-center justify-between gap-3">
                   <SectionLabel>{hub.recentDepartures}</SectionLabel>
-                  <div className={`flex items-center gap-1 rounded-xl p-1 bg-gray-100/80 dark:bg-gray-800/80`}>
-                    {(["upcoming", "past"] as const).map((tab) => (
-                      <button
-                        key={tab}
-                        onClick={() => setBookingsTab(tab)}
-                        className={`rounded-lg px-3 py-1 text-[0.72rem] font-semibold capitalize transition-all ${
-                          bookingsTab === tab
-                            ? "bg-brand-500 text-white shadow-xs"
-                            : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
-                        }`}
-                      >
-                        {tab === "upcoming" ? hub.recentDepartures.split(" ")[0] : "Past"}
-                      </button>
-                    ))}
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1 rounded-xl p-1 bg-gray-100/80 dark:bg-gray-800/80">
+                      {(["upcoming", "past"] as const).map((tab) => (
+                        <button
+                          key={tab}
+                          onClick={() => setBookingsTab(tab)}
+                          className={`rounded-lg px-3 py-1 text-[0.72rem] font-semibold transition-all ${
+                            bookingsTab === tab
+                              ? "bg-brand-500 text-white shadow-xs"
+                              : "text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                          }`}
+                        >
+                          {tab === "upcoming" ? hub.upcomingDeparturesTab : hub.pastDeparturesTab}
+                        </button>
+                      ))}
+                    </div>
+                    <Link
+                      to="/departures"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
+                    >
+                      {hub.viewAll}
+                      <ArrowRightIcon className="size-3" />
+                    </Link>
                   </div>
                 </div>
 
-                {/* Combo chart */}
-                <div className="mb-3.5 shrink-0 overflow-hidden rounded-xl border border-gray-100 bg-gray-50/50 p-1 dark:border-gray-800 dark:bg-white/[0.02]">
-                  {loading ? (
-                    <div className={`h-[96px] w-full animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.04]`} />
-                  ) : hasMixedCurrencies ? (
-                    <div className="flex h-[96px] items-center justify-center px-4">
-                      <p className="text-xs text-gray-400 dark:text-gray-500">Select currency</p>
-                    </div>
-                  ) : grossPoints.length >= 2 ? (
-                    <ComboChart bars={grossPoints} line={revenuePoints} height={96} />
-                  ) : (
-                    <div className="flex h-[96px] items-center justify-center px-4">
-                      <p className="text-xs font-medium text-gray-400 dark:text-gray-500">{hub.quietPeriod}</p>
-                    </div>
-                  )}
-                </div>
+                {/* Only render trend combo chart when meaningfully populated (>= 4 non-zero points) or showing finance error */}
+                {loading ? (
+                  <div className="mb-3.5 h-[88px] w-full animate-pulse rounded-xl bg-gray-100 dark:bg-white/[0.04]" />
+                ) : financeError ? (
+                  <div className="mb-3.5 flex h-[64px] items-center justify-center rounded-xl border border-rose-200/70 bg-rose-50/50 px-4 dark:border-rose-800/40 dark:bg-rose-950/20">
+                    <p className="text-xs text-rose-600 dark:text-rose-400">{hub.financeLoadError}</p>
+                  </div>
+                ) : !hasMixedCurrencies && showMiniTrendChart ? (
+                  <div className="mb-3.5 overflow-hidden rounded-xl border border-gray-100 bg-gray-50/50 p-1 dark:border-gray-800 dark:bg-white/[0.02]">
+                    <ComboChart bars={grossPoints} line={revenuePoints} height={88} ariaLabel={t.dashboard.bookingsTrend} />
+                  </div>
+                ) : null}
 
-                {/* Booking list */}
+                {/* Departures operational list */}
                 {loading ? (
                   <ul className="space-y-2.5">
                     {[0, 1, 2].map((i) => (
@@ -748,16 +799,14 @@ const HomeHub: React.FC = () => {
                     ))}
                   </ul>
                 ) : bookingsList.length === 0 ? (
-                  <div className="flex flex-1 items-center">
-                    <div className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-dashed border-gray-200 px-4 py-6 dark:border-gray-800">
-                      <CalenderIcon className="size-4 text-gray-300 dark:text-gray-600" />
-                      <span className="text-xs text-gray-400 dark:text-gray-500">
-                        {bookingsTab === "upcoming" ? hub.noDepartures : hub.noDepartures}
-                      </span>
-                    </div>
+                  <div className="flex items-center justify-center gap-2.5 rounded-xl border border-dashed border-gray-200 px-4 py-6 dark:border-gray-800">
+                    <CalenderIcon className="size-4 text-gray-300 dark:text-gray-600" />
+                    <span className="text-xs text-gray-400 dark:text-gray-500">
+                      {bookingsTab === "upcoming" ? hub.noDepartures : hub.noPastDepartures}
+                    </span>
                   </div>
                 ) : (
-                  <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto pr-1">
+                  <ul className="-mx-1 space-y-1">
                     {bookingsList.map((d) => {
                       const pct = d.seats > 0 ? Math.min(100, Math.round((d.booked / d.seats) * 100)) : 0;
                       const tone = pct >= 70 ? "warm" : "brand";
@@ -810,15 +859,15 @@ const HomeHub: React.FC = () => {
               </Panel>
             </div>
 
-            {/* ════ COL 2 — Active reservations + mini cards + outstanding ════ */}
-            <div className="flex min-w-0 flex-col gap-5 lg:min-h-0">
+            {/* ════ COL 2 — Active reservations + KPIs + Outstanding payments ════ */}
+            <div className="flex min-w-0 flex-col gap-5">
               {/* Active reservations hero */}
-              <Panel className="flex shrink-0 items-center justify-between gap-4 p-5">
+              <Panel className="flex items-center justify-between gap-4 p-5">
                 <div className="min-w-0">
                   <SectionLabel>{hub.kpiReservations}</SectionLabel>
-                  <span className="mt-2 block text-[2.75rem] font-bold leading-none tabular-nums tracking-tight text-gray-900 dark:text-white">
+                  <span className="mt-2 block text-[2.5rem] font-bold leading-none tabular-nums tracking-tight text-gray-900 dark:text-white">
                     {loading ? (
-                      <span className="block h-12 w-16 animate-pulse rounded-lg bg-gray-200 dark:bg-white/[0.06]" />
+                      <span className="block h-11 w-16 animate-pulse rounded-lg bg-gray-200 dark:bg-white/[0.06]" />
                     ) : (
                       fmtNumber(activeCount, lang)
                     )}
@@ -846,13 +895,12 @@ const HomeHub: React.FC = () => {
 
               {/* Mini cards row — Revenue + Open balance */}
               {showFinance && (
-                <div className="grid shrink-0 grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-4">
                   <Panel className="p-4">
                     <SectionLabel>{hub.kpiRevenue}</SectionLabel>
                     <div className="mt-2.5 flex items-baseline gap-2">
-                      <span className="text-sm font-bold text-brand-500">$</span>
                       <span className="text-2xl font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">
-                        {loading ? "—" : fmtCompact(overview?.total_paid_sum)}
+                        {loading ? "—" : financeError ? "—" : hasMixedCurrencies ? t.reports.selectCurrency : fmtCurrency(overview?.total_paid_sum, lang, hubCurrency)}
                       </span>
                     </div>
                   </Panel>
@@ -861,9 +909,8 @@ const HomeHub: React.FC = () => {
                       {hub.kpiOutstanding}
                     </SectionLabel>
                     <div className="mt-2.5 flex items-baseline gap-2">
-                      <span className={`text-sm font-bold ${(openBalance || 0) > 0 ? "text-amber-500" : "text-gray-400"}`}>$</span>
-                      <span className="text-2xl font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">
-                        {loading ? "—" : openBalance == null ? "Select currency" : fmtCompact(openBalance)}
+                      <span className={`text-2xl font-bold tabular-nums tracking-tight ${(openBalance || 0) > 0 ? "text-amber-600 dark:text-amber-400" : "text-gray-900 dark:text-white"}`}>
+                        {loading ? "—" : financeError ? "—" : openBalance == null ? t.reports.selectCurrency : fmtCurrency(openBalance, lang, hubCurrency)}
                       </span>
                     </div>
                   </Panel>
@@ -872,9 +919,16 @@ const HomeHub: React.FC = () => {
 
               {/* Outstanding balances */}
               {showFinance && (
-                <Panel className="flex min-h-0 flex-1 flex-col p-5">
-                  <div className="mb-3.5 flex shrink-0 items-center justify-between gap-4">
-                    <SectionLabel>{hub.focusOutstanding}</SectionLabel>
+                <Panel className="flex flex-1 flex-col p-5">
+                  <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <SectionLabel>{hub.focusOutstanding}</SectionLabel>
+                      {!loading && !financeError && !hasMixedCurrencies && openBalance != null && openBalance > 0 && (
+                        <span className="text-xs font-semibold tabular-nums text-gray-500 dark:text-gray-400">
+                          {fmtCurrency(openBalance, lang, hubCurrency)}
+                        </span>
+                      )}
+                    </div>
                     <Link
                       to="/payments"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 transition-colors hover:text-brand-700 dark:text-brand-400 dark:hover:text-brand-300"
@@ -885,9 +939,9 @@ const HomeHub: React.FC = () => {
                   </div>
 
                   {/* Column header */}
-                  <div className="mb-2 flex shrink-0 items-center px-2 text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+                  <div className="mb-2 flex items-center px-2 text-[0.62rem] font-bold uppercase tracking-wider text-gray-400 dark:text-gray-500">
                     <span className="flex-1">{t.reservations.customer}</span>
-                    <span className="w-20 text-right">{common_amount(lang)}</span>
+                    <span className="w-20 text-right">{t.common.amount}</span>
                   </div>
 
                   {loading ? (
@@ -902,12 +956,16 @@ const HomeHub: React.FC = () => {
                         </li>
                       ))}
                     </ul>
+                  ) : financeError ? (
+                    <div className="flex flex-1 flex-col items-center justify-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/70 px-4 py-6 text-center dark:border-rose-800/40 dark:bg-rose-950/20">
+                      <p role="alert" className="text-xs font-semibold text-rose-700 dark:text-rose-300">{hub.financeLoadError}</p>
+                    </div>
                   ) : hasMixedCurrencies ? (
                     <div className="flex flex-1 flex-col items-center justify-center gap-2 py-6 text-center">
-                      <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">Select currency</p>
+                      <p className="text-sm font-semibold text-gray-700 dark:text-gray-200">{t.reports.selectCurrency}</p>
                       <p className="text-xs text-gray-400 dark:text-gray-500">{hub.paymentsPanel}</p>
                     </div>
-                  ) : watchPayments.length === 0 ? (
+                  ) : watchPayments.length === 0 && (openBalance ?? 0) === 0 ? (
                     <div className="flex flex-1 flex-col items-center justify-center gap-3 py-6 text-center">
                       <span className="flex size-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-500 ring-4 ring-emerald-500/10 dark:bg-emerald-500/10 dark:text-emerald-400">
                         <CheckCircleIcon className="size-5" />
@@ -918,8 +976,8 @@ const HomeHub: React.FC = () => {
                       </div>
                     </div>
                   ) : (
-                    <ul className="-mx-1 flex-1 space-y-1 overflow-y-auto pr-1">
-                      {watchPayments.slice(0, 4).map((p) => (
+                    <ul className="-mx-1 space-y-1">
+                      {watchPayments.slice(0, 5).map((p) => (
                         <li key={p.id}>
                           <Link
                             to={p.href}
@@ -942,9 +1000,9 @@ const HomeHub: React.FC = () => {
                               <div className="text-sm font-semibold tabular-nums text-gray-900 dark:text-white">
                                 {p.amount}
                               </div>
-                              {p.daysOpen > 0 && (
-                                <div className="mt-0.5 text-[0.66rem] font-medium leading-none text-amber-500 dark:text-amber-400">
-                                  {p.daysOpen}d
+                              {p.dueLabel && (
+                                <div className={`mt-0.5 text-[0.66rem] font-medium leading-none ${p.isOverdue ? "text-rose-500 dark:text-rose-400" : "text-amber-600 dark:text-amber-400"}`}>
+                                  {p.dueLabel}
                                 </div>
                               )}
                             </div>
@@ -955,88 +1013,18 @@ const HomeHub: React.FC = () => {
                   )}
                 </Panel>
               )}
-
-              {/* Current pay cycle banner */}
-              {showFinance && (
-                <Panel className="flex shrink-0 items-center gap-3.5 p-4">
-                  <span
-                    className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-sm shadow-emerald-500/30"
-                  >
-                    <CheckCircleIcon className="size-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-gray-900 dark:text-white">
-                      {openBalance == null ? "Select currency" : openBalance > 0 ? fmtCurrency(openBalance, lang, hubCurrency) : hub.allSettled}
-                    </p>
-                    <p className="mt-0.5 text-xs text-gray-400 dark:text-gray-500">{hub.paymentsPanel}</p>
-                  </div>
-                </Panel>
-              )}
             </div>
-
-            {/* ════ COL 3 — Workspaces + Shortcuts ════ */}
-            <aside className="flex min-w-0 flex-col gap-5 lg:min-h-0">
-              <Panel className="shrink-0 p-5 pb-4">
-                <SectionLabel>{hub.workspacesTitle}</SectionLabel>
-                <nav className="mt-3.5 flex flex-col gap-1.5">
-                  {workspaces.map((s) => (
-                    <Link
-                      key={s.href}
-                      to={s.href}
-                      className="group flex items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 transition-all hover:border-gray-200 hover:bg-gray-50/80 hover:shadow-2xs dark:hover:border-gray-800 dark:hover:bg-white/[0.04]"
-                    >
-                      <span
-                        className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-gray-200/80 bg-white text-gray-500 shadow-2xs transition-colors group-hover:border-brand-300 group-hover:text-brand-600 dark:border-gray-800 dark:bg-gray-800/80 dark:text-gray-400 dark:group-hover:border-brand-500 dark:group-hover:text-brand-300"
-                      >
-                        <s.icon className="size-[18px]" />
-                      </span>
-                      <span className="flex-1 text-[0.88rem] font-semibold text-gray-700 transition-colors group-hover:text-gray-900 dark:text-gray-300 dark:group-hover:text-white">
-                        {s.label}
-                      </span>
-                      <ArrowRightIcon className="size-3.5 text-gray-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-500 dark:text-gray-600" />
-                    </Link>
-                  ))}
-                </nav>
-              </Panel>
-
-              <Panel className="flex min-h-0 flex-1 flex-col p-5">
-                <SectionLabel>{hub.shortcutsTitle}</SectionLabel>
-                <nav className="mt-3.5 grid grid-cols-2 gap-2.5">
-                  {shortcuts.map((s) => (
-                    <Link
-                      key={s.href}
-                      to={s.href}
-                      className="group flex flex-col gap-2 rounded-xl border border-gray-200/80 bg-white p-3 shadow-2xs transition-all hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-50/20 hover:shadow-xs dark:border-gray-800 dark:bg-gray-800/40 dark:hover:border-brand-500 dark:hover:bg-brand-500/10"
-                    >
-                      <div className="flex size-8 items-center justify-center rounded-lg bg-gray-50 text-gray-500 transition-colors group-hover:bg-brand-100/60 group-hover:text-brand-600 dark:bg-gray-800 dark:text-gray-400 dark:group-hover:bg-brand-500/20 dark:group-hover:text-brand-300">
-                        <s.icon className="size-4" />
-                      </div>
-                      <span className="text-xs font-semibold leading-tight text-gray-700 transition-colors group-hover:text-gray-900 dark:text-gray-300 dark:group-hover:text-white">
-                        {s.label}
-                      </span>
-                    </Link>
-                  ))}
-                </nav>
-              </Panel>
-            </aside>
           </div>
-
-
           )}
           {/* Footer */}
-          <footer className="mt-4 shrink-0 px-1">
-            <p className="text-[0.66rem] font-medium text-gray-400 dark:text-gray-500">
-              © {new Date().getFullYear()} {(orgName || "NMT Analytics")} — {hub.subtitle}
+          <footer className="mt-6 px-1">
+            <p className="text-[0.7rem] font-medium text-gray-400 dark:text-gray-500">
+              © {new Date().getFullYear()} {(orgName || t.app.name)} — {hub.subtitle}
             </p>
           </footer>
         </div>
     </>
   );
 };
-
-/** Local helper for the outstanding-balance amount column header. */
-function common_amount(lang: Lang): string {
-  return lang === "bs" ? "Iznos" : "Amount";
-}
 
 export default HomeHub;

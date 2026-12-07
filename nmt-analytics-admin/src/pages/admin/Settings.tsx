@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import { Link } from "react-router";
 import PageMeta from "../../components/common/PageMeta";
-import { DocsIcon } from "../../icons";
+import { DocsIcon, SparklesIcon } from "../../icons";
 import api from "../../lib/apiClient";
 import { useT } from "../../lib/i18n/context";
 import { useApp } from "../../context/AppContext";
@@ -175,14 +175,19 @@ export default function Settings() {
     setTimeout(() => setSmsMessage(null), 5000);
   };
 
-  const showTemplateMessage = (text: string, type: 'success' | 'error') => {
+  const showTemplateMessage = useCallback((text: string, type: 'success' | 'error') => {
     setTemplateMessage({ type, text });
     setTimeout(() => setTemplateMessage(null), 5000);
-  };
+  }, []);
 
-  useEffect(() => { fetchSettings(); fetchSmtpSettings(); fetchSmsSettings(); fetchBranding(); fetchPlan(); fetchAgencyProfile(); fetchTemplates(); }, []);
+  const agencyProfileLoadErrorRef = useRef(t.settings.agencyProfileLoadError);
+  agencyProfileLoadErrorRef.current = t.settings.agencyProfileLoadError;
+  const planLoadErrorRef = useRef(t.settings.planLoadError);
+  planLoadErrorRef.current = t.settings.planLoadError;
+  const templateLoadErrorRef = useRef(t.settings.messageTemplates.loadError);
+  templateLoadErrorRef.current = t.settings.messageTemplates.loadError;
 
-  const fetchAgencyProfile = async () => {
+  const fetchAgencyProfile = useCallback(async () => {
     try {
       const { data } = await api.get<AgencyProfileResponse>('/settings/agency-profile');
       setAgencyProfiles(data.profiles || []);
@@ -193,9 +198,9 @@ export default function Settings() {
         setAgencyProfileMigrationPending(true);
         return;
       }
-      setAgencyProfileMessage({ type: 'error', text: error?.message || t.settings.agencyProfileLoadError });
+      setAgencyProfileMessage({ type: 'error', text: error?.message || agencyProfileLoadErrorRef.current });
     }
-  };
+  }, []);
 
   const toggleAgencyProfile = (profile: AgencyProfileKey) => {
     setAgencyProfiles((current) => current.includes(profile)
@@ -225,7 +230,7 @@ export default function Settings() {
     }
   };
 
-  const fetchSettings = async () => {
+  const fetchSettings = useCallback(async () => {
     if (settingsReadInFlight.current) return;
     settingsReadInFlight.current = true;
     setLoading(true); setSettingsLoadError(false);
@@ -250,9 +255,9 @@ export default function Settings() {
     } catch {
       setSettingsLoadError(true);
     } finally { settingsReadInFlight.current = false; setLoading(false); }
-  };
+  }, []);
 
-  const fetchSmtpSettings = async () => {
+  const fetchSmtpSettings = useCallback(async () => {
     try {
       const { data } = await api.get<SmtpSettings>('/settings/email');
       if (data) setSmtpSettings({
@@ -260,9 +265,9 @@ export default function Settings() {
         pass: '', fromEmail: data.fromEmail || '', fromName: data.fromName || ''
       });
     } catch (error) { console.error('Failed to fetch SMTP settings:', error); }
-  };
+  }, []);
 
-  const fetchSmsSettings = async () => {
+  const fetchSmsSettings = useCallback(async () => {
     try {
       const { data } = await api.get<{
         configured: boolean;
@@ -286,9 +291,9 @@ export default function Settings() {
     } catch (error) {
       console.error('Failed to fetch SMS settings:', error);
     }
-  };
+  }, []);
 
-  const fetchBranding = async () => {
+  const fetchBranding = useCallback(async () => {
     try {
       const { data } = await api.get<BrandingSettings>('/settings/branding');
       setBranding({
@@ -298,25 +303,35 @@ export default function Settings() {
         accent_color: data.accent_color || '#0EA5E9',
       });
     } catch (error) { console.error('Failed to fetch branding:', error); }
-  };
+  }, []);
 
-  const fetchPlan = async () => {
+  const fetchPlan = useCallback(async () => {
     try {
       const { data } = await api.get<PlanResponse>('/settings/plan');
       setPlanData(data);
       setPlanMigrationPending(!!data.migrationPending);
-    } catch (error: any) {
-      setPlanMessage({ type: 'error', text: error.message || 'Failed to load plan information' });
+    } catch {
+      setPlanMessage({ type: 'error', text: planLoadErrorRef.current });
     }
-  };
+  }, []);
 
-  const fetchTemplates = async () => {
+  const fetchTemplates = useCallback(async () => {
     try {
       setTemplates(await getMessageTemplates());
-    } catch (error: any) {
-      showTemplateMessage(error?.message || 'Failed to load templates', 'error');
+    } catch {
+      showTemplateMessage(templateLoadErrorRef.current, 'error');
     }
-  };
+  }, [showTemplateMessage]);
+
+  useEffect(() => {
+    void fetchSettings();
+    void fetchSmtpSettings();
+    void fetchSmsSettings();
+    void fetchBranding();
+    void fetchPlan();
+    void fetchAgencyProfile();
+    void fetchTemplates();
+  }, [fetchAgencyProfile, fetchBranding, fetchPlan, fetchSettings, fetchSmsSettings, fetchSmtpSettings, fetchTemplates]);
 
   const handleSaveBranding = async () => {
     setBrandingSaving(true); setBrandingMessage(null);
@@ -448,9 +463,9 @@ export default function Settings() {
 
       await fetchTemplates();
       resetTemplateForm();
-      showTemplateMessage('Template saved', 'success');
-    } catch (error: any) {
-      showTemplateMessage(error?.response?.data?.message || error?.message || 'Failed to save template', 'error');
+      showTemplateMessage(t.settings.messageTemplates.savedSuccess, 'success');
+    } catch {
+      showTemplateMessage(t.settings.messageTemplates.saveError, 'error');
     } finally {
       setTemplateSaving(false);
     }
@@ -473,9 +488,9 @@ export default function Settings() {
       await archiveMessageTemplate(id);
       await fetchTemplates();
       if (templateForm.id === id) resetTemplateForm();
-      showTemplateMessage('Template archived', 'success');
-    } catch (error: any) {
-      showTemplateMessage(error?.response?.data?.message || error?.message || 'Failed to archive template', 'error');
+      showTemplateMessage(t.settings.messageTemplates.archivedSuccess, 'success');
+    } catch {
+      showTemplateMessage(t.settings.messageTemplates.archiveError, 'error');
     } finally {
       setTemplateSaving(false);
     }
@@ -522,6 +537,17 @@ export default function Settings() {
         </Link>
       </div>
 
+      <div className="mb-6 flex items-center gap-3 rounded-lg border border-brand-200 bg-brand-50/70 p-4 dark:border-brand-500/30 dark:bg-brand-500/10">
+        <SparklesIcon className="h-5 w-5 shrink-0 text-brand-600 dark:text-brand-400" />
+        <div className="flex-1">
+          <p className="text-sm font-medium text-brand-900 dark:text-brand-200">{t.settings.aiProvidersCardTitle || "AI Providers, Models & Entitlements"}</p>
+          <p className="text-xs text-brand-700 dark:text-brand-300">{t.settings.aiProvidersCardDesc || "Manage AI provider connections, model capabilities, and usage limits."}</p>
+        </div>
+        <Link to="/settings/ai" className="whitespace-nowrap rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-brand-700">
+          {t.settings.aiProvidersCardAction || "Open AI Providers"}
+        </Link>
+      </div>
+
       {message && (
         <div role={message.type === 'error' ? 'alert' : 'status'} className={`mb-4 p-4 rounded-lg ${message.type === 'success' ? 'bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-400' : 'bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-400'}`}>
           {message.text}
@@ -551,7 +577,7 @@ export default function Settings() {
           <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">{t.settings.contact}</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Email</label>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.emailLabel}</label>
               <input type="email" value={settings.email} onChange={(e) => setSettings({ ...settings, email: e.target.value })}
                 placeholder="info@kompanija.ba"
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent" />
@@ -565,7 +591,7 @@ export default function Settings() {
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.address}</label>
               <input type="text" value={settings.address} onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                placeholder="Ulica i broj, Grad"
+                placeholder={t.settings.addressPlaceholder}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent" />
             </div>
           </div>
@@ -579,10 +605,10 @@ export default function Settings() {
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.currency}</label>
               <select value={settings.currency} onChange={(e) => setSettings({ ...settings, currency: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent">
-                <option value="BAM">BAM - Konvertibilna marka</option>
-                <option value="EUR">EUR - Euro</option>
-                <option value="USD">USD - US Dollar</option>
-                <option value="HRK">HRK - Hrvatska kuna</option>
+                <option value="BAM">{t.settings.currencies.BAM}</option>
+                <option value="EUR">{t.settings.currencies.EUR}</option>
+                <option value="USD">{t.settings.currencies.USD}</option>
+                <option value="HRK">{t.settings.currencies.HRK}</option>
               </select>
             </div>
             <div>
@@ -819,12 +845,12 @@ export default function Settings() {
 
         <div className="p-6 border-b border-gray-200 dark:border-gray-700">
           <div className="mb-4">
-            <h2 className="text-lg font-medium text-gray-900 dark:text-white">Message templates</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">Plain-text reusable email and SMS content for manual messaging.</p>
+            <h2 className="text-lg font-medium text-gray-900 dark:text-white">{t.settings.messageTemplates.title}</h2>
+            <p className="text-sm text-gray-500 dark:text-gray-400">{t.settings.messageTemplates.description}</p>
           </div>
 
           {templateMessage && (
-            <div className={`mb-4 p-3 rounded-lg text-sm ${templateMessage.type === 'success' ? 'bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-400' : 'bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-400'}`}>
+            <div role={templateMessage.type === 'error' ? 'alert' : 'status'} className={`mb-4 p-3 rounded-lg text-sm ${templateMessage.type === 'success' ? 'bg-green-50 text-green-800 dark:bg-green-900/20 dark:text-green-400' : 'bg-red-50 text-red-800 dark:bg-red-900/20 dark:text-red-400'}`}>
               {templateMessage.text}
             </div>
           )}
@@ -832,8 +858,9 @@ export default function Settings() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
             <div className="space-y-4">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Name</label>
+                <label htmlFor="message-template-name" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.messageTemplates.name}</label>
                 <input
+                  id="message-template-name"
                   type="text"
                   value={templateForm.name}
                   onChange={(e) => setTemplateForm({ ...templateForm, name: e.target.value })}
@@ -841,20 +868,22 @@ export default function Settings() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Channel</label>
+                <label htmlFor="message-template-channel" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.messageTemplates.channel}</label>
                 <select
+                  id="message-template-channel"
                   value={templateForm.channel}
                   onChange={(e) => setTemplateForm({ ...templateForm, channel: e.target.value as MessageTemplateChannel, subject: e.target.value === 'sms' ? '' : templateForm.subject })}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                 >
-                  <option value="email">Email</option>
-                  <option value="sms">SMS</option>
+                  <option value="email">{t.settings.messageTemplates.channelEmail}</option>
+                  <option value="sms">{t.settings.messageTemplates.channelSms}</option>
                 </select>
               </div>
               {templateForm.channel === 'email' && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Subject</label>
+                  <label htmlFor="message-template-subject" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.messageTemplates.subject}</label>
                   <input
+                    id="message-template-subject"
                     type="text"
                     value={templateForm.subject}
                     onChange={(e) => setTemplateForm({ ...templateForm, subject: e.target.value })}
@@ -863,8 +892,9 @@ export default function Settings() {
                 </div>
               )}
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Body</label>
+                <label htmlFor="message-template-body" className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.messageTemplates.body}</label>
                 <textarea
+                  id="message-template-body"
                   value={templateForm.body}
                   onChange={(e) => setTemplateForm({ ...templateForm, body: e.target.value })}
                   rows={6}
@@ -873,11 +903,12 @@ export default function Settings() {
               </div>
               <div className="flex items-center gap-3">
                 <button
+                  type="button"
                   onClick={handleSaveTemplate}
                   disabled={templateSaving}
                   className="px-4 py-2 text-sm font-medium text-white bg-primary rounded-lg hover:bg-primary/90 disabled:opacity-50"
                 >
-                  {templateSaving ? t.common.saving : templateForm.id ? 'Update template' : 'Create template'}
+                  {templateSaving ? t.common.saving : templateForm.id ? t.settings.messageTemplates.updateAction : t.settings.messageTemplates.createAction}
                 </button>
                 {templateForm.id && (
                   <button
@@ -885,7 +916,7 @@ export default function Settings() {
                     type="button"
                     className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200"
                   >
-                    Cancel edit
+                    {t.settings.messageTemplates.cancelEdit}
                   </button>
                 )}
               </div>
@@ -894,7 +925,7 @@ export default function Settings() {
             <div className="space-y-3">
               {templates.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-4 text-sm text-gray-500 dark:text-gray-400">
-                  No templates yet.
+                  {t.settings.messageTemplates.empty}
                 </div>
               ) : templates.map((template) => (
                 <div key={template.id} className="rounded-lg border border-gray-200 dark:border-gray-700 p-4">
@@ -905,7 +936,7 @@ export default function Settings() {
                         <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">{template.channel.toUpperCase()}</span>
                         {!template.is_active && (
                           <span className="rounded-full bg-yellow-100 px-2 py-0.5 text-xs text-yellow-700 dark:bg-yellow-900/20 dark:text-yellow-400">
-                            Archived
+                            {t.settings.messageTemplates.archivedBadge}
                           </span>
                         )}
                       </div>
@@ -918,7 +949,7 @@ export default function Settings() {
                         type="button"
                         className="px-3 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 dark:bg-gray-700 dark:text-gray-200"
                       >
-                        Edit
+                        {t.settings.messageTemplates.editAction}
                       </button>
                       {template.is_active && (
                         <button
@@ -926,7 +957,7 @@ export default function Settings() {
                           type="button"
                           className="px-3 py-1.5 text-xs font-medium text-red-700 bg-red-50 rounded-lg hover:bg-red-100 dark:bg-red-900/20 dark:text-red-300"
                         >
-                          Archive
+                          {t.settings.messageTemplates.archiveAction}
                         </button>
                       )}
                     </div>
@@ -957,7 +988,7 @@ export default function Settings() {
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.invoiceFooterLabel}</label>
               <textarea value={settings.invoice_footer} onChange={(e) => setSettings({ ...settings, invoice_footer: e.target.value })}
-                rows={3} placeholder="Hvala Vam na povjerenju."
+                rows={3} placeholder={t.settings.invoiceFooterPlaceholder}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent" />
             </div>
           </div>
@@ -978,7 +1009,7 @@ export default function Settings() {
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{t.settings.brandingDisplayName}</label>
               <input type="text" value={branding.display_name} onChange={(e) => setBranding({ ...branding, display_name: e.target.value })}
-                placeholder={settings.name || 'Moja Agencija'}
+                placeholder={settings.name || t.settings.brandingDisplayNamePlaceholder}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-primary focus:border-transparent" />
             </div>
             <div>
@@ -1018,8 +1049,8 @@ export default function Settings() {
             <div className="rounded-lg overflow-hidden">
               <div className="px-6 py-4 flex items-center justify-between" style={{ backgroundColor: branding.primary_color }}>
                 <div>
-                  <span className="text-white text-lg font-bold tracking-wide">VOUCHER</span>
-                  <p className="text-white/80 text-xs mt-0.5">{branding.display_name || settings.name || 'Travel Agency'}</p>
+                  <span className="text-white text-lg font-bold tracking-wide">{t.settings.brandingVoucherBadge}</span>
+                  <p className="text-white/80 text-xs mt-0.5">{branding.display_name || settings.name || t.settings.brandingAgencyFallback}</p>
                 </div>
                 {branding.logo_url && (
                   <img src={branding.logo_url} alt="Logo" className="h-8 w-auto object-contain bg-white/10 rounded p-1" />
@@ -1138,11 +1169,11 @@ export default function Settings() {
                 </div>
                 <div className="text-right">
                   <span className="text-sm text-gray-500 dark:text-gray-400">{t.settings.planEntitledModules || 'Modules enabled'}</span>
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">{planData.entitledModules.length} / {(t.common as any).modules || 13}</p>
+                  <p className="text-sm font-medium text-gray-900 dark:text-white">{(planData.entitledModules || []).length} / {(t.common as any).modules || 13}</p>
                 </div>
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {planData.entitledModules.map((m) => (
+                {(planData.entitledModules || []).map((m) => (
                   <span key={m} className="px-2 py-0.5 text-xs rounded-full bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">{m}</span>
                 ))}
               </div>
@@ -1152,6 +1183,7 @@ export default function Settings() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {(planData.tiers || []).map((tier) => {
                 const isActive = tier.key === planData.plan;
+                const tierModules = tier.modules || [];
                 return (
                   <div key={tier.key} className={`p-4 rounded-lg border ${isActive ? 'border-primary bg-primary/5' : 'border-gray-200 dark:border-gray-700'}`}>
                     <div className="flex items-center justify-between mb-2">
@@ -1159,12 +1191,12 @@ export default function Settings() {
                       {isActive && <span className="text-xs px-2 py-0.5 rounded-full bg-primary text-white">{t.settings.planActiveBadge}</span>}
                     </div>
                     <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
-                      {(t.settings as any).planTierDescriptions?.[tier.key] || `${tier.modules.length} modules`}
+                      {(t.settings as any).planTierDescriptions?.[tier.key] || t.settings.planModuleCount.replace('{count}', String(tierModules.length))}
                     </p>
                     <div className="space-y-1 mb-3">
-                      {tier.modules.map((m) => (
+                      {tierModules.map((m) => (
                         <div key={m} className="text-xs text-gray-600 dark:text-gray-400 flex items-center gap-1.5">
-                          <span className={`h-1.5 w-1.5 rounded-full ${planData.entitledModules.includes(m) ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
+                          <span className={`h-1.5 w-1.5 rounded-full ${(planData.entitledModules || []).includes(m) ? 'bg-green-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
                           {m}
                         </div>
                       ))}

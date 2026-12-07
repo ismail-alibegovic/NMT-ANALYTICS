@@ -1,406 +1,402 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import PageMeta from '../../components/common/PageMeta';
 import PageToolbar from '../../components/ui/PageToolbar';
-import IntegrationCard from '../../components/integrations/IntegrationCard';
-import ConfigureIntegrationModal from '../../components/integrations/ConfigureIntegrationModal';
+import Badge from '../../components/ui/badge/Badge';
 import Button from '../../components/ui/button/Button';
+import {
+  CheckCircleIcon,
+  CopyIcon,
+  ExternalWorkspaceIcon,
+  GlobeIcon,
+  MailIcon,
+  PlaneIcon,
+  PlugInIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  WalletIcon,
+} from '../../icons';
 import { useToast } from '../../context/ToastContext';
-import { analyzeRevenueDrop, RevenueAnalysisResponse } from '../../api/ai';
-import { formatCurrency } from '../../utils/business';
-import { submitETurista, getETuristaHistory } from '../../api/eturista';
 import { useApp } from '../../context/AppContext';
 import { useT } from '../../lib/i18n/context';
+import { formatDate } from '../../utils/business';
+import {
+  getETuristaHistory,
+  getETuristaStatus,
+  submitETurista,
+  type ETuristaSubmission,
+} from '../../api/eturista';
+import { getDepartures, type Departure } from '../../api/departures';
 
 const Integrations = () => {
-    const { t } = useT();
-    const w = t.integrations.widget;
-    const { success, error: toastError } = useToast();
-    const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
-    const [selectedIntegration, setSelectedIntegration] = useState('');
+  const { t, lang } = useT();
+  const locale = lang === 'en' ? 'en-US' : 'bs-BA';
+  const i = t.integrations;
+  const w = i.widget;
+  const { success, error: toastError } = useToast();
+  const { userContext } = useApp();
 
-    // Revenue Copilot State
-    const [copilotDateFrom, setCopilotDateFrom] = useState('');
-    const [copilotDateTo, setCopilotDateTo] = useState('');
-    const [isAnalyzing, setIsAnalyzing] = useState(false);
-    const [analysisData, setAnalysisData] = useState<RevenueAnalysisResponse | null>(null);
+  const orgId = userContext?.org?.id || '';
+  const configuredOrigin = (import.meta.env.VITE_PUBLIC_WIDGET_ORIGIN as string | undefined)?.trim().replace(/\/+$/, '');
+  const runtimeOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const publicOrigin = configuredOrigin || runtimeOrigin;
+  const isVercelPreviewOrigin = Boolean(publicOrigin && /\.vercel\.app$/i.test(publicOrigin));
 
-    const { userContext } = useApp();
-    const [isETuristaSubmitting, setETuristaSubmitting] = useState(false);
-  const [eTuristaHistory, setETuristaHistory] = useState<any[]>([]);
-  const [copiedWidget, setCopiedWidget] = useState(false);
-    const orgId = userContext?.org?.id || '';
-    const publicBase = typeof window !== 'undefined' ? window.location.origin : '';
-    const widgetUrl = `${publicBase}/api/public/${orgId}/widget`;
-    const embedCode = orgId
-      ? `<!-- Travline Booking Widget -->\n<iframe src="${widgetUrl}" width="100%" height="600" frameborder="0" style="border:none;max-width:400px;margin:0 auto;display:block;"></iframe>`
-      : '';
+  const [widgetLang, setWidgetLang] = useState<'bs' | 'en'>(lang === 'en' ? 'en' : 'bs');
+  const [widgetPreviewDevice, setWidgetPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
+  const [copiedMode, setCopiedMode] = useState<'link' | 'embed' | null>(null);
 
-    const copyToClipboard = async (text: string) => {
-      try { await navigator.clipboard.writeText(text); setCopiedWidget(true); setTimeout(() => setCopiedWidget(false), 2000); }
-      catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); setCopiedWidget(true); setTimeout(() => setCopiedWidget(false), 2000); }
-    };
-    const handleETuristaSubmit = async () => {
-      setETuristaSubmitting(true);
-      try {
-        await submitETurista("");
-        success("eTurista prijava uspješno poslana");
-        const history = await getETuristaHistory();
-        setETuristaHistory(history);
-      } catch (err: any) {
-        toastError(err.message || "Slanje nije uspjelo");
-      } finally {
-        setETuristaSubmitting(false);
-      }
-    };
+  const widgetUrl = orgId ? `${publicOrigin}/api/public/${orgId}/widget?lang=${widgetLang}` : '';
+  const embedCode = orgId
+    ? `<!-- Travline Booking Widget -->\n<iframe src="${widgetUrl}" width="100%" height="620" frameborder="0" style="border:none;max-width:440px;margin:0 auto;display:block;border-radius:12px;"></iframe>`
+    : '';
 
-    const handleRefreshETuristaHistory = async () => {
-      try {
-        const history = await getETuristaHistory();
-        setETuristaHistory(history);
-      } catch (err: any) {
-        toastError(err.message || "Učitavanje nije uspjelo");
-      }
-    };
+  const [eTuristaConfigured, setETuristaConfigured] = useState(false);
+  const [eTuristaEndpoint, setETuristaEndpoint] = useState<string | null>(null);
+  const [isETuristaSubmitting, setETuristaSubmitting] = useState(false);
+  const [eTuristaHistory, setETuristaHistory] = useState<ETuristaSubmission[]>([]);
+  const [eTuristaHistoryError, setETuristaHistoryError] = useState(false);
+  const [departures, setDepartures] = useState<Departure[]>([]);
+  const [selectedDepartureId, setSelectedDepartureId] = useState('');
 
-    useEffect(() => { handleRefreshETuristaHistory(); }, []);
+  const copyToClipboard = async (text: string, mode: 'link' | 'embed') => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedMode(mode);
+    setTimeout(() => setCopiedMode(null), 2000);
+  };
 
+  const loadComplianceState = useCallback(async () => {
+    try {
+      setETuristaHistoryError(false);
+      const [statusRes, historyRes, depsRes] = await Promise.all([
+        getETuristaStatus().catch(() => ({ configured: false, endpoint: null })),
+        getETuristaHistory(),
+        getDepartures({ status: 'active', limit: 50 }).catch(() => ({ data: [] as Departure[] })),
+      ]);
+      setETuristaConfigured(Boolean(statusRes?.configured));
+      setETuristaEndpoint(statusRes?.endpoint || null);
+      setETuristaHistory(historyRes);
+      const depList = Array.isArray(depsRes?.data) ? depsRes.data : [];
+      setDepartures(depList);
+      setSelectedDepartureId((prev) => prev || depList[0]?.id || '');
+    } catch {
+      setETuristaHistoryError(true);
+    }
+  }, []);
 
-    // Mock state for integration status
-    const [integrationStatuses, setIntegrationStatuses] = useState<Record<string, 'connected' | 'not_configured'>>({
-        'AI Assistant': 'not_configured',
-        'Documents Q&A': 'not_configured',
-        'Crew Automations': 'not_configured',
-    });
+  useEffect(() => {
+    void loadComplianceState();
+  }, [loadComplianceState]);
 
-    const handleConfigure = (title: string) => {
-        setSelectedIntegration(title);
-        setIsConfigModalOpen(true);
-    };
+  const handleETuristaSubmit = async () => {
+    if (!selectedDepartureId || !eTuristaConfigured || isETuristaSubmitting) return;
+    setETuristaSubmitting(true);
+    try {
+      await submitETurista(selectedDepartureId);
+      success(i.eTurista.submitSuccess);
+      const history = await getETuristaHistory();
+      setETuristaHistory(history);
+    } catch {
+      toastError(i.eTurista.submitError);
+    } finally {
+      setETuristaSubmitting(false);
+    }
+  };
 
-    const handleSaveConfig = () => {
-        setIntegrationStatuses(prev => ({
-            ...prev,
-            [selectedIntegration]: 'connected'
-        }));
-    };
+  return (
+    <>
+      <PageMeta title={`${i.pageTitle} | Travline`} description={i.pageDescription} />
 
-    const handleAnalyzeRevenue = async () => {
-        if (!copilotDateFrom || !copilotDateTo) return;
+      <div className="space-y-6">
+        <PageToolbar title={i.pageTitle} description={i.pageDescription} />
 
-        setIsAnalyzing(true);
-        setAnalysisData(null);
-
-        try {
-            const data = await analyzeRevenueDrop(copilotDateFrom, copilotDateTo);
-            setAnalysisData(data);
-            success("Analiza završena");
-        } catch (err: any) {
-            console.error('Analysis failed:', err);
-            toastError("Neuspjela analiza. Pokušajte ponovo.");
-        } finally {
-            setIsAnalyzing(false);
-        }
-    };
-
-    return (
-        <>
-            <PageMeta title="Integrations | Travline" description="Manage system integrations and AI tools" />
-
-            <PageToolbar
-                title="Integracije i AI Alati"
-                description="Povežite vanjske servise i koristite napredne AI funkcionalnosti"
-                searchValue=""
-                onSearchChange={() => { }}
-                searchPlaceholder="Traži integracije..." // Hidden if we don't implement filtering logic but keeping prop for now
-            />
-
-            {/* Integrations Grid */}
-            <div className="mb-10">
-                <h2 className="text-lg font-semibold text-gray-800 dark:text-white mb-4 px-1">
-                    Dostupni Moduli
+        {/* Website & Booking */}
+        <section
+          aria-labelledby="integrations-website-heading"
+          className="rounded-xl border border-gray-200 bg-white p-5 dark:border-white/[0.06] dark:bg-white/[0.03]"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-4 dark:border-white/[0.06]">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+                <GlobeIcon className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {i.categories.websiteBooking}
+                  </span>
+                  <Badge variant="light" color="success" size="sm">
+                    {i.statuses.active}
+                  </Badge>
+                </div>
+                <h2 id="integrations-website-heading" className="mt-0.5 text-lg font-bold text-gray-900 dark:text-white">
+                  {w.title}
                 </h2>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    <IntegrationCard
-                        title="AI Assistant"
-                        description="General purpose chat assistant za pomoć pri upravljanju platformom i generisanju sadržaja."
-                        status={integrationStatuses['AI Assistant']}
-                        onConfigure={() => handleConfigure('AI Assistant')}
-                        icon={
-                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
-                            </svg>
-                        }
-                    />
-                    <IntegrationCard
-                        title="Documents Q&A (RAG)"
-                        description="Sistem za pretragu i odgovaranje na pitanja na osnovu vaših internih dokumenata i PDF-ova."
-                        status={integrationStatuses['Documents Q&A']}
-                        onConfigure={() => handleConfigure('Documents Q&A')}
-                        icon={
-                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                        }
-                    />
-                    <IntegrationCard
-                        title="Crew Automations"
-                        description="Napredni multi-agent sistem (CrewAI) za automatizaciju složenih poslovnih procesa."
-                        status={integrationStatuses['Crew Automations']}
-                        onConfigure={() => handleConfigure('Crew Automations')}
-                        icon={
-                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-                            </svg>
-                        }
-                    />
-                </div>
-            </div>
-                    <IntegrationCard
-                        title="CIS / eTurista"
-                        description="Sistem za automatsku prijavu gostiju u CIS/eTurista sistem. Generiše XML/JSON payload iz rezervacija i šalje na vladin endpoint."
-                        status="not_configured"
-                        onConfigure={() => handleConfigure("CIS / eTurista")}
-                        icon={
-                            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                            </svg>
-                        }
-                    />
-
-            {/* Revenue Copilot Section */}
-            <div className="bg-white dark:bg-white/[0.03] border border-gray-200 dark:border-white/[0.05] rounded-xl p-6">
-                <div className="flex items-center gap-3 mb-6">
-                    <div className="p-2 bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400 rounded-lg">
-                        <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                        </svg>
-                    </div>
-                    <div>
-                        <h2 className="text-lg font-bold text-gray-900 dark:text-white">Revenue Copilot</h2>
-                        <p className="text-sm text-gray-500 dark:text-gray-400">Analizirajte trendove prihoda koristeći AI</p>
-                    </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end mb-6">
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Od datuma</label>
-                        <input
-                            type="date"
-                            value={copilotDateFrom}
-                            onChange={(e) => setCopilotDateFrom(e.target.value)}
-                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-white/[0.1] dark:bg-gray-900 dark:text-white"
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Do datuma</label>
-                        <input
-                            type="date"
-                            value={copilotDateTo}
-                            onChange={(e) => setCopilotDateTo(e.target.value)}
-                            className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand-500 focus:outline-none dark:border-white/[0.1] dark:bg-gray-900 dark:text-white"
-                        />
-                    </div>
-                    <Button
-                        onClick={handleAnalyzeRevenue}
-                        disabled={isAnalyzing || !copilotDateFrom || !copilotDateTo}
-                        className="bg-purple-600 hover:bg-purple-700 text-white w-full"
-                    >
-                        {isAnalyzing ? (
-                            <span className="flex items-center gap-2 justify-center">
-                                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-                                Analiziranje...
-                            </span>
-                        ) : 'Analiziraj pad prihoda'}
-                    </Button>
-                </div>
-
-                {/* Analysis Result Panel */}
-                <div className={`rounded-xl p-6 border transition-all ${analysisData
-                    ? 'bg-purple-50 border-purple-100 dark:bg-purple-900/10 dark:border-purple-900/20'
-                    : 'bg-gray-50 border-gray-100 border-dashed dark:bg-white/[0.02] dark:border-white/[0.05]'
-                    }`}>
-                    {analysisData ? (
-                        <div className="space-y-6">
-                            {/* Header / Summary */}
-                            <div>
-                                <h4 className="font-semibold text-purple-900 dark:text-purple-300 mb-4 flex items-center gap-2">
-                                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                                    </svg>
-                                    AI Insight & Analysis
-                                </h4>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-                                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-purple-100 dark:border-purple-900/30">
-                                        <span className="text-xs text-gray-500 uppercase tracking-wider">Prihod</span>
-                                        <div className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-                                            {formatCurrency(analysisData.metrics.revenue_current)}
-                                        </div>
-                                        <div className={`text-xs mt-1 ${analysisData.metrics.revenue_change_pct >= 0 ? 'text-green-600' : 'text-red-600'
-                                            }`}>
-                                            {analysisData.metrics.revenue_change_pct > 0 ? '+' : ''}
-                                            {analysisData.metrics.revenue_change_pct}% u odnosu na prošli period
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-purple-100 dark:border-purple-900/30">
-                                        <span className="text-xs text-gray-500 uppercase tracking-wider">Broj uplata</span>
-                                        <div className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-                                            {analysisData.metrics.payment_count_current}
-                                        </div>
-                                        <div className="text-xs text-gray-400 mt-1">
-                                            Prošli period: {analysisData.metrics.payment_count_previous}
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-purple-100 dark:border-purple-900/30">
-                                        <span className="text-xs text-gray-500 uppercase tracking-wider">Prosječna uplata</span>
-                                        <div className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-                                            {formatCurrency(analysisData.metrics.avg_payment_current)}
-                                        </div>
-                                        <div className="text-xs text-gray-400 mt-1">
-                                            vs {formatCurrency(analysisData.metrics.avg_payment_previous)}
-                                        </div>
-                                    </div>
-
-                                    <div className="bg-white dark:bg-gray-800 p-3 rounded-lg border border-purple-100 dark:border-purple-900/30">
-                                        <span className="text-xs text-gray-500 uppercase tracking-wider">Neuspjelo / Pending</span>
-                                        <div className="text-xl font-bold text-gray-900 dark:text-white mt-1">
-                                            {analysisData.metrics.failed_count_current} / {analysisData.metrics.pending_count_current}
-                                        </div>
-                                        <div className="text-xs text-gray-400 mt-1">
-                                            Prošli: {analysisData.metrics.failed_count_previous} / {analysisData.metrics.pending_count_previous}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* Signals */}
-                            {analysisData.signals.length > 0 && (
-                                <div>
-                                    <h5 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-3 uppercase tracking-wide">
-                                        Detektirani Signali
-                                    </h5>
-                                    <div className="space-y-3">
-                                        {analysisData.signals.map((signal, idx) => (
-                                            <div
-                                                key={idx}
-                                                className={`p-4 rounded-lg border-l-4 bg-white dark:bg-gray-800 shadow-sm ${signal.severity === 'high' ? 'border-l-red-500' :
-                                                    signal.severity === 'medium' ? 'border-l-orange-400' :
-                                                        'border-l-blue-400'
-                                                    }`}
-                                            >
-                                                <div className="flex items-start justify-between">
-                                                    <div>
-                                                        <h6 className="font-semibold text-gray-900 dark:text-white">{signal.title}</h6>
-                                                        <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-                                                            {signal.explanation}
-                                                        </p>
-                                                    </div>
-                                                    <span className={`px-2 py-1 text-xs font-medium rounded capitalize ${signal.severity === 'high' ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' :
-                                                        signal.severity === 'medium' ? 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-300' :
-                                                            'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300'
-                                                        }`}>
-                                                        {signal.severity}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
-                            )}
-
-                            {analysisData.signals.length === 0 && (
-                                <div className="text-center py-4 text-gray-500 dark:text-gray-400 text-sm italic bg-white dark:bg-gray-800 rounded-lg">
-                                    Nisu detektirani nikakvi negativni signali za odabrani period.
-                                </div>
-                            )}
-                        </div>
-                    ) : (
-                        <div className="text-center py-8 text-gray-400 dark:text-gray-500">
-                            <p>Odaberite period i pokrenite analizu da biste vidjeli AI preporuke za optimizaciju prihoda.</p>
-                        </div>
-                    )}
-                </div>
+                <p className="text-sm text-gray-500 dark:text-gray-400">{w.subtitle}</p>
+              </div>
             </div>
 
-            {/* Booking Widget */}
-            <div className="bg-white dark:bg-white/[0.03] border border-gray-200 dark:border-white/[0.05] rounded-xl p-6">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="p-2 bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 rounded-lg">
-                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
+            <Link
+              to="/public-forms"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+            >
+              {w.openPublicForms}
+              <ExternalWorkspaceIcon className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          {!orgId ? (
+            <p className="mt-4 text-sm text-gray-400">{w.loadingOrg}</p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-6">
+                {isVercelPreviewOrigin && !configuredOrigin && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-700/60 dark:bg-amber-900/20 dark:text-amber-200">
+                    {w.previewOriginWarning}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor="widget-lang-select" className="text-xs font-medium text-gray-600 dark:text-gray-300">
+                    {w.languageLabel}
+                  </label>
+                  <select
+                    id="widget-lang-select"
+                    value={widgetLang}
+                    onChange={(e) => setWidgetLang(e.target.value === 'en' ? 'en' : 'bs')}
+                    className="rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                  >
+                    <option value="bs">Bosanski (BS)</option>
+                    <option value="en">English (EN)</option>
+                  </select>
                 </div>
+
                 <div>
-                  <h2 className="text-lg font-bold text-gray-900 dark:text-white">{w.title}</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">{w.subtitle}</p>
+                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
+                    {w.directLink}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={widgetUrl}
+                      className="flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 font-mono text-xs text-gray-700 dark:border-gray-700 dark:bg-white/[0.04] dark:text-gray-200"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void copyToClipboard(widgetUrl, 'link')}
+                      className="inline-flex items-center gap-1.5"
+                    >
+                      <CopyIcon className="h-3.5 w-3.5" />
+                      {copiedMode === 'link' ? w.copied : w.copyLink}
+                    </Button>
+                    <a
+                      href={widgetUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-9 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+                      aria-label={w.directLink}
+                    >
+                      <ExternalWorkspaceIcon className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
+                    {w.embedCode}
+                  </label>
+                  <textarea
+                    readOnly
+                    rows={3}
+                    value={embedCode}
+                    className="w-full rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 font-mono text-xs text-gray-700 dark:border-gray-700 dark:bg-white/[0.04] dark:text-gray-200"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{w.hint}</p>
+                    <Button
+                      size="sm"
+                      onClick={() => void copyToClipboard(embedCode, 'embed')}
+                      className="bg-brand-500 text-white hover:bg-brand-600"
+                    >
+                      {copiedMode === 'embed' ? w.copied : w.copyCode}
+                    </Button>
+                  </div>
                 </div>
               </div>
 
-              {orgId ? (
-                <div className="space-y-4">
-                  <div className="bg-gray-50 dark:bg-white/[0.02] border border-gray-100 dark:border-white/[0.05] rounded-lg p-4">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{w.embedCode}</label>
-                    <pre className="text-xs bg-gray-800 text-gray-100 p-3 rounded-lg overflow-x-auto whitespace-pre-wrap break-all">{embedCode}</pre>
-                    <Button size="sm" variant="outline" className="mt-2" onClick={() => copyToClipboard(embedCode)}>
-                      {copiedWidget ? w.copied : w.copyCode}
-                    </Button>
+              <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-3 dark:border-gray-800 dark:bg-gray-900/40 lg:col-span-6">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-gray-700 dark:text-gray-200">{w.livePreviewTitle}</span>
+                  <div className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5 dark:border-gray-700 dark:bg-gray-900">
+                    <button
+                      type="button"
+                      onClick={() => setWidgetPreviewDevice('desktop')}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        widgetPreviewDevice === 'desktop'
+                          ? 'bg-brand-600 text-white'
+                          : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'
+                      }`}
+                    >
+                      {w.previewDesktop}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setWidgetPreviewDevice('mobile')}
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                        widgetPreviewDevice === 'mobile'
+                          ? 'bg-brand-600 text-white'
+                          : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'
+                      }`}
+                    >
+                      {w.previewMobile}
+                    </button>
                   </div>
-                  <div className="bg-gray-50 dark:bg-white/[0.02] border border-gray-100 dark:border-white/[0.05] rounded-lg p-4">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{w.directLink}</label>
-                    <a href={widgetUrl} target="_blank" rel="noopener noreferrer" className="text-sm text-brand-600 dark:text-brand-400 hover:underline break-all">
-                      {widgetUrl}
-                    </a>
-                    <p className="text-xs text-gray-400 mt-2">{w.hint}</p>
-                  </div>
+                </div>
+                <div className="flex justify-center overflow-hidden rounded-lg border border-gray-200 bg-white p-2 dark:border-gray-800 dark:bg-gray-950">
+                  <iframe
+                    title={w.title}
+                    src={widgetUrl}
+                    className={`h-[260px] rounded border-0 transition-all ${
+                      widgetPreviewDevice === 'mobile' ? 'w-[340px] max-w-full' : 'w-full'
+                    }`}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Regulatory & Compliance — CIS / eTurista */}
+        <section
+          aria-labelledby="integrations-eturista-heading"
+          className="rounded-xl border border-gray-200 bg-white p-5 dark:border-white/[0.06] dark:bg-white/[0.03]"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-4 dark:border-white/[0.06]">
+            <div className="flex items-start gap-3">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+                <ShieldCheckIcon className="h-5 w-5" />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {i.categories.regulatory}
+                  </span>
+                  <Badge variant="light" color={eTuristaConfigured ? 'success' : 'warning'} size="sm">
+                    {eTuristaConfigured ? i.eTurista.endpointConfigured : i.eTurista.endpointNotConfigured}
+                  </Badge>
+                </div>
+                <h2 id="integrations-eturista-heading" className="mt-0.5 text-lg font-bold text-gray-900 dark:text-white">
+                  {i.eTurista.title}
+                </h2>
+                <p className="text-sm text-gray-500 dark:text-gray-400">{i.cards.eTuristaDesc}</p>
+              </div>
+            </div>
+
+            <Link
+              to="/settings"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+            >
+              {i.eTurista.configureInSettings}
+            </Link>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="space-y-4 lg:col-span-5">
+              {eTuristaEndpoint ? (
+                <div className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300">
+                  <CheckCircleIcon className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="font-medium">{i.eTurista.endpointLabel}:</span>
+                  <code className="rounded bg-gray-100 px-1.5 py-0.5 dark:bg-white/[0.06]">{eTuristaEndpoint}</code>
                 </div>
               ) : (
-                <div className="text-center py-4 text-gray-400 text-sm">
-                  {w.loadingOrg}
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs text-gray-600 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-300">
+                  {i.eTurista.manualFallbackNote}
                 </div>
               )}
+
+              <div>
+                <label htmlFor="eturista-departure-select" className="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {i.eTurista.selectDepartureLabel}
+                </label>
+                {departures.length === 0 ? (
+                  <p className="text-xs text-gray-500 dark:text-gray-400">{i.eTurista.noDeparturesAvailable}</p>
+                ) : (
+                  <select
+                    id="eturista-departure-select"
+                    value={selectedDepartureId}
+                    onChange={(e) => setSelectedDepartureId(e.target.value)}
+                    className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                  >
+                    <option value="">{i.eTurista.selectDeparturePlaceholder}</option>
+                    {departures.map((dep) => (
+                      <option key={dep.id} value={dep.id}>
+                        {(dep.packages?.name || dep.packageName || dep.destination || dep.id)} — {formatDate(dep.depart_at, locale)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <Button
+                onClick={() => void handleETuristaSubmit()}
+                disabled={isETuristaSubmitting || !eTuristaConfigured || !selectedDepartureId}
+                className="w-full bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-50"
+              >
+                {isETuristaSubmitting ? i.eTurista.submitting : i.eTurista.submitButton}
+              </Button>
             </div>
 
-            {/* CIS / eTurista */}
-            <div className="bg-white dark:bg-white/[0.03] border border-gray-200 dark:border-white/[0.05] rounded-xl p-6 mt-6">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="p-2 bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400 rounded-lg">
-                  <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                  </svg>
+            <div className="lg:col-span-7">
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                {i.eTurista.historyTitle}
+              </h3>
+              {eTuristaHistoryError ? (
+                <div className="rounded-lg border border-error-200 bg-error-50 p-3 text-xs text-error-700 dark:border-error-800 dark:bg-error-900/20 dark:text-error-300">
+                  {i.eTurista.historyLoadError}
                 </div>
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900 dark:text-white">CIS / eTurista</h2>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Automatska prijava gostiju u vladin sistem</p>
+              ) : eTuristaHistory.length === 0 ? (
+                <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 text-xs text-gray-500 dark:border-gray-800 dark:bg-white/[0.02] dark:text-gray-400">
+                  {i.eTurista.historyEmpty}
                 </div>
-              </div>
-              <div className="mb-4">
-                <Button
-                  variant="primary"
-                  onClick={() => handleETuristaSubmit()}
-                  disabled={isETuristaSubmitting}
-                >
-                  {isETuristaSubmitting ? "Šaljem..." : "Pošalji nove goste u eTurista"}
-                </Button>
-              </div>
-              {eTuristaHistory.length > 0 && (
-                <div>
-                  <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3 uppercase tracking-wide">Historija slanja</h3>
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b dark:border-gray-700">
-                        <th className="text-left py-2 px-2 font-medium text-gray-500">Datum</th>
-                        <th className="text-left py-2 px-2 font-medium text-gray-500">Broj gostiju</th>
-                        <th className="text-left py-2 px-2 font-medium text-gray-500">Status</th>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-gray-50 text-gray-500 dark:bg-white/[0.03] dark:text-gray-400">
+                      <tr>
+                        <th className="px-3 py-2 font-medium">{i.eTurista.colDate}</th>
+                        <th className="px-3 py-2 font-medium">{i.eTurista.colGuests}</th>
+                        <th className="px-3 py-2 font-medium">{i.eTurista.colStatus}</th>
                       </tr>
                     </thead>
-                    <tbody>
-                      {eTuristaHistory.map((h: any) => (
-                        <tr key={h.id} className="border-b dark:border-gray-800">
-                          <td className="py-2 px-2">{new Date(h.submittedAt).toLocaleDateString("bs-BA")}</td>
-                          <td className="py-2 px-2">{h.guestCount}</td>
-                          <td className="py-2 px-2">{h.responseStatus === "success" ? "✅ Poslano" : "❌ Greška"}</td>
+                    <tbody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
+                      {eTuristaHistory.map((item) => (
+                        <tr key={item.id}>
+                          <td className="px-3 py-2 text-gray-700 dark:text-gray-200">
+                            {formatDate((item as any).submittedAt || item.submissionDate || item.createdAt, locale)}
+                          </td>
+                          <td className="px-3 py-2 font-mono text-gray-800 dark:text-gray-100">{item.guestCount}</td>
+                          <td className="px-3 py-2">
+                            <span
+                              className={`inline-block rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                item.responseStatus === 'success'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300'
+                                  : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300'
+                              }`}
+                            >
+                              {item.responseStatus === 'success' ? i.eTurista.statusSuccess : i.eTurista.statusError}
+                            </span>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -408,14 +404,151 @@ const Integrations = () => {
                 </div>
               )}
             </div>
-            <ConfigureIntegrationModal
-                isOpen={isConfigModalOpen}
-                onClose={() => setIsConfigModalOpen(false)}
-                integrationTitle={selectedIntegration}
-                onSave={handleSaveConfig}
-            />
-        </>
-    );
+          </div>
+        </section>
+
+        {/* Communications, Payments, Suppliers & APIs */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-5 dark:border-white/[0.06] dark:bg-white/[0.03]">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+                    <MailIcon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {i.categories.communications}
+                  </span>
+                </div>
+                <Badge variant="light" color="success" size="sm">
+                  {i.statuses.available}
+                </Badge>
+              </div>
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">{i.channels.emailTitle}</h3>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{i.channels.emailDesc}</p>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Link
+                to="/communications"
+                className="inline-flex items-center rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-brand-700"
+              >
+                {i.channels.communicationCenterAction}
+              </Link>
+              <Link
+                to="/settings"
+                className="inline-flex items-center rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+              >
+                {i.channels.emailSettingsAction}
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-5 dark:border-white/[0.06] dark:bg-white/[0.03]">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+                    <WalletIcon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {i.categories.payments}
+                  </span>
+                </div>
+                <Badge variant="light" color="info" size="sm">
+                  {i.statuses.requiresSetup}
+                </Badge>
+              </div>
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">{i.channels.paymentsTitle}</h3>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{i.channels.paymentsDesc}</p>
+            </div>
+            <div className="mt-4">
+              <Link
+                to="/settings"
+                className="inline-flex items-center rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+              >
+                {i.channels.paymentsSettingsAction}
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-5 dark:border-white/[0.06] dark:bg-white/[0.03]">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+                    <PlaneIcon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {i.categories.suppliers}
+                  </span>
+                </div>
+                <Badge variant="light" color="light" size="sm">
+                  {i.statuses.planned}
+                </Badge>
+              </div>
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">{i.channels.suppliersTitle}</h3>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{i.channels.suppliersDesc}</p>
+            </div>
+            <div className="mt-4">
+              <Link
+                to="/suppliers"
+                className="inline-flex items-center rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+              >
+                {i.channels.suppliersAction}
+              </Link>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between rounded-xl border border-gray-200 bg-white p-5 dark:border-white/[0.06] dark:bg-white/[0.03]">
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+                    <PlugInIcon className="h-4.5 w-4.5" />
+                  </span>
+                  <span className="text-xs font-medium uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    {i.categories.apiWebhooks}
+                  </span>
+                </div>
+                <Badge variant="light" color="success" size="sm">
+                  {i.statuses.active}
+                </Badge>
+              </div>
+              <h3 className="text-base font-bold text-gray-900 dark:text-white">{i.channels.apiTitle}</h3>
+              <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{i.channels.apiDesc}</p>
+            </div>
+            <div className="mt-4">
+              <Link
+                to="/public-forms"
+                className="inline-flex items-center rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-white/[0.05]"
+              >
+                {w.openPublicForms}
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Concise AI Settings Pointer */}
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-white/[0.06] dark:bg-white/[0.02]">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-400">
+              <SparklesIcon className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">{i.aiPlatformBanner.title}</h3>
+              <p className="text-xs text-gray-500 dark:text-gray-400">{i.aiPlatformBanner.desc}</p>
+            </div>
+          </div>
+          <Link
+            to="/settings/ai"
+            className="inline-flex items-center rounded-lg border border-brand-200 bg-white px-3.5 py-2 text-xs font-medium text-brand-700 transition hover:bg-brand-50 dark:border-brand-700/60 dark:bg-gray-900 dark:text-brand-300 dark:hover:bg-brand-950/40"
+          >
+            {i.aiPlatformBanner.action}
+          </Link>
+        </div>
+      </div>
+    </>
+  );
 };
 
 export default Integrations;

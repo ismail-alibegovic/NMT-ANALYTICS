@@ -4,6 +4,7 @@ import { requireOrgContext } from '../middleware/requireOrgContext';
 import { supabaseAdmin, handleSupabaseError } from '../lib/supabase';
 import { apiError } from '../lib/errors';
 import { requireMinimumRole } from '../middleware/requireRole';
+import { normalizeCurrency, toMoneyCents, fromMoneyCents } from '../lib/currency';
 import { z } from 'zod';
 
 const router = Router();
@@ -87,16 +88,57 @@ function transformInstallment(payment: any, fallbackCurrency: string) {
   };
 }
 
-function summarizeInstallments(installments: any[]) {
-  const totalScheduled = installments.reduce((sum: number, i: any) => sum + Number(i.amount || 0), 0);
-  const paidScheduled = installments
+function summarizeInstallments(installments: any[], fallbackCurrency = 'BAM') {
+  const overdueCount = installments.filter((i: any) => i.overdue).length;
+  const byCurrencyCents = new Map<string, { totalScheduledCents: number; paidScheduledCents: number }>();
+
+  for (const inst of installments) {
+    const cur = normalizeCurrency(inst.currency, fallbackCurrency);
+    const entry = byCurrencyCents.get(cur) || { totalScheduledCents: 0, paidScheduledCents: 0 };
+    const cents = toMoneyCents(inst.amount);
+    entry.totalScheduledCents += cents;
+    if (inst.status === 'succeeded') {
+      entry.paidScheduledCents += cents;
+    }
+    byCurrencyCents.set(cur, entry);
+  }
+
+  const currencies = Array.from(byCurrencyCents.keys()).sort();
+  const multiCurrency = currencies.length > 1;
+  const byCurrency = currencies.map((cur) => {
+    const entry = byCurrencyCents.get(cur)!;
+    return {
+      currency: cur,
+      totalScheduled: fromMoneyCents(entry.totalScheduledCents),
+      paidScheduled: fromMoneyCents(entry.paidScheduledCents),
+      outstandingScheduled: fromMoneyCents(Math.max(0, entry.totalScheduledCents - entry.paidScheduledCents)),
+    };
+  });
+
+  if (multiCurrency) {
+    return {
+      multiCurrency: true,
+      availableCurrencies: currencies,
+      byCurrency,
+      totalScheduled: null,
+      paidScheduled: null,
+      outstandingScheduled: null,
+      overdueCount,
+    };
+  }
+
+  const totalScheduledCents = installments.reduce((sum: number, i: any) => sum + toMoneyCents(i.amount), 0);
+  const paidScheduledCents = installments
     .filter((i: any) => i.status === 'succeeded')
-    .reduce((sum: number, i: any) => sum + Number(i.amount || 0), 0);
+    .reduce((sum: number, i: any) => sum + toMoneyCents(i.amount), 0);
   return {
-    totalScheduled,
-    paidScheduled,
-    outstandingScheduled: Math.max(0, totalScheduled - paidScheduled),
-    overdueCount: installments.filter((i: any) => i.overdue).length,
+    multiCurrency: false,
+    availableCurrencies: currencies,
+    byCurrency,
+    totalScheduled: fromMoneyCents(totalScheduledCents),
+    paidScheduled: fromMoneyCents(paidScheduledCents),
+    outstandingScheduled: fromMoneyCents(Math.max(0, totalScheduledCents - paidScheduledCents)),
+    overdueCount,
   };
 }
 
@@ -152,7 +194,7 @@ router.get(
         balanceDue: Number(reservation.balance_due ?? 0),
         currency: reservation.currency || 'BAM',
         installments: transformed,
-        summary: summarizeInstallments(transformed),
+        summary: summarizeInstallments(transformed, reservation.currency || 'BAM'),
       });
     } catch (err) {
       console.error('Error in GET /api/reservations/:id/installments:', err);

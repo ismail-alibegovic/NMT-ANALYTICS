@@ -42,9 +42,10 @@ vi.mock('../context/ToastContext', () => ({
   useToast: () => ({ success: toastSuccess, error: toastError }),
 }));
 
-vi.mock('../icons', () => {
+vi.mock('../icons', async () => {
+  const actual = await vi.importActual<typeof import('../icons')>('../icons');
   const stub = () => null;
-  return { ChevronDownIcon: stub };
+  return { ...actual, ChevronDownIcon: stub };
 });
 
 const reservation = {

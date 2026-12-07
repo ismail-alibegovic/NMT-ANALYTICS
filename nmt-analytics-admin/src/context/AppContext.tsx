@@ -45,16 +45,18 @@ export function AppProvider({ children }: AppProviderProps) {
   const rateLimitCooldownUntil = useRef<number>(0);
 
   const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
-  const setToken = (newToken: string | null) => {
+  const setToken = useCallback((newToken: string | null) => {
     if (newToken) {
       localStorage.setItem('nmt_auth_token', newToken);
     } else {
       localStorage.removeItem('nmt_auth_token');
     }
-  };
+  }, []);
 
-  const fetchUserContext = async (user: User | null, force = false) => {
+  const fetchUserContext = useCallback(async (user: User | null, force = false) => {
     if (!user) {
       setUserContext(null);
       cachedContext.current = null;
@@ -135,7 +137,7 @@ export function AppProvider({ children }: AppProviderProps) {
           const cooldownSeconds = 60;
           rateLimitCooldownUntil.current = Date.now() + (cooldownSeconds * 1000);
           logger.error(`[AppContext] 429 - Rate limited. Cooldown for ${cooldownSeconds}s`);
-          toast.error(`Too many requests. Please wait ${cooldownSeconds} seconds before refreshing.`);
+          toastRef.current.error(`Too many requests. Please wait ${cooldownSeconds} seconds before refreshing.`);
 
           if (cachedContext.current) {
             logger.log('[AppContext] Using cached context due to rate limit');
@@ -158,7 +160,7 @@ export function AppProvider({ children }: AppProviderProps) {
         // 403: Profile not found - in dev, this should auto-bootstrap on API side
         else if (error.response?.status === 403) {
           logger.error('[AppContext] 403 - Profile not found. Check API DEV_AUTO_BOOTSTRAP.');
-          toast.error('Profile setup required. Please contact support.');
+          toastRef.current.error('Profile setup required. Please contact support.');
           handleExpiredSession('me-context-403');
           setUserContext(null);
           cachedContext.current = null;
@@ -168,7 +170,7 @@ export function AppProvider({ children }: AppProviderProps) {
         // 500: Server error - set minimal context to prevent infinite loading
         else if (error.response?.status === 500) {
           logger.error('[AppContext] 500 - Server error. Setting minimal context.');
-          toast.error('Server error loading profile. Please try again later.');
+          toastRef.current.error('Server error loading profile. Please try again later.');
           const minimalContext = {
             user: { id: user.id, email: user.email || '' },
             org: { id: 'error', name: 'Error Loading', slug: 'error' },
@@ -208,7 +210,7 @@ export function AppProvider({ children }: AppProviderProps) {
 
     // Wait for completion
     await fetchPromise;
-  };
+  }, []);
 
   // Consolidated trigger for fetching context
   useEffect(() => {
@@ -309,7 +311,7 @@ export function AppProvider({ children }: AppProviderProps) {
       mounted = false;
       authPromise.then(sub => sub?.unsubscribe());
     };
-  }, []);
+  }, [fetchUserContext, setToken]);
 
   const signOut = useCallback(async () => {
     // Clear locally first so a failed network sign-out cannot leave a stale
@@ -332,7 +334,7 @@ export function AppProvider({ children }: AppProviderProps) {
     // calls and duplicate transitions.
     const handleApiAuthError = (event: Event) => {
       const customEvent = event as CustomEvent;
-      toast.error(customEvent.detail.message);
+      toastRef.current.error(customEvent.detail.message);
     };
 
     window.addEventListener('api-auth-error', handleApiAuthError);
@@ -340,7 +342,7 @@ export function AppProvider({ children }: AppProviderProps) {
     return () => {
       window.removeEventListener('api-auth-error', handleApiAuthError as EventListener);
     };
-  }, []); // toast is stable, no need to re-register listener
+  }, []);
 
   const value: AppContextType = {
     user,
@@ -356,6 +358,10 @@ export function AppProvider({ children }: AppProviderProps) {
       {children}
     </AppContext.Provider>
   );
+}
+
+export function useOptionalApp() {
+  return useContext(AppContext) ?? null;
 }
 
 export function useApp() {

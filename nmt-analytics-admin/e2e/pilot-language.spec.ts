@@ -67,7 +67,7 @@ for (const initial of ['bs', 'en'] as const) for (const theme of ['light', 'dark
     await page.goto('/landing');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(next.landing.heroTitle);
     await page.goto('/home');
-    const accountName = email.split('@')[0];
+    const accountName = 'Synthetic Language';
     await page.locator('header').getByRole('button', { name: accountName, exact: true }).click();
     await page.getByRole('button', { name: next.userMenu.signOut, exact: true }).click();
     await expect(page).toHaveURL(/\/auth\/signin/);

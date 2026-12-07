@@ -5,12 +5,26 @@ import { useNavigate } from "react-router";
 import { supabase } from "../../lib/supabase";
 import { useApp } from "../../context/AppContext";
 import { useT } from "../../lib/i18n";
+import { isUserRole } from "../../types/roles";
+import { GraduationCapIcon } from "../../icons";
 
 export default function UserDropdown() {
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
   const { user, userContext, profileLoading } = useApp();
   const { t } = useT();
+
+  const metaName = (user?.user_metadata as { full_name?: string } | undefined)?.full_name;
+  const ctxName = (userContext as { profile?: { full_name?: string } } | null)?.profile?.full_name;
+  const displayName = ctxName || metaName || user?.email?.split("@")[0] || t.common.user;
+  const initials =
+    displayName
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part: string) => part[0]?.toUpperCase() || "")
+      .join("") || "U";
+  const roleLabel = isUserRole(userContext?.role) ? t.profile.roles[userContext.role] : null;
 
   function toggleDropdown() {
     setIsOpen(!isOpen);
@@ -30,26 +44,12 @@ export default function UserDropdown() {
         onClick={toggleDropdown}
         className="flex items-center text-gray-700 dropdown-toggle dark:text-gray-400"
       >
-        <span className="flex items-center justify-center mr-3 overflow-hidden bg-gray-100 rounded-full h-11 w-11 dark:bg-gray-800">
-          <svg
-            width="24"
-            height="24"
-            viewBox="0 0 24 24"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="text-gray-500 dark:text-gray-400"
-          >
-            <path
-              fillRule="evenodd"
-              clipRule="evenodd"
-              d="M12 3.5C7.30558 3.5 3.5 7.30558 3.5 12C3.5 14.1526 4.3002 16.1184 5.61936 17.616C6.17279 15.3096 8.24852 13.5955 10.7246 13.5955H13.2746C15.7509 13.5955 17.8268 15.31 18.38 17.6167C19.6996 16.119 20.5 14.153 20.5 12C20.5 7.30558 16.6944 3.5 12 3.5ZM17.0246 18.8566V18.8455C17.0246 16.7744 15.3457 15.0955 13.2746 15.0955H10.7246C8.65354 15.0955 6.97461 16.7744 6.97461 18.8455V18.856C8.38223 19.8895 10.1198 20.5 12 20.5C13.8798 20.5 15.6171 19.8898 17.0246 18.8566ZM2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12ZM11.9991 7.25C10.8847 7.25 9.98126 8.15342 9.98126 9.26784C9.98126 10.3823 10.8847 11.2857 11.9991 11.2857C13.1135 11.2857 14.0169 10.3823 14.0169 9.26784C14.0169 8.15342 13.1135 7.25 11.9991 7.25ZM8.48126 9.26784C8.48126 7.32499 10.0563 5.75 11.9991 5.75C13.9419 5.75 15.5169 7.32499 15.5169 9.26784C15.5169 11.2107 13.9419 12.7857 11.9991 12.7857C10.0563 12.7857 8.48126 11.2107 8.48126 9.26784Z"
-              fill="currentColor"
-            />
-          </svg>
+        <span aria-hidden="true" className="flex items-center justify-center mr-3 overflow-hidden rounded-full h-10 w-10 bg-brand-50 text-brand-700 font-semibold text-sm dark:bg-brand-500/15 dark:text-brand-300">
+          {initials}
         </span>
 
-        <span className="block mr-1 font-medium text-theme-sm">
-          {user?.email?.split('@')[0] || t.common.user}
+        <span className="block mr-1 max-w-[140px] truncate font-medium text-theme-sm">
+          {displayName}
         </span>
         <svg
           className={`stroke-gray-500 dark:stroke-gray-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""
@@ -76,13 +76,22 @@ export default function UserDropdown() {
         className="absolute right-0 mt-[17px] flex w-[260px] flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark"
       >
         <div>
-          <span className="block font-medium text-gray-700 text-theme-sm dark:text-gray-400">
-            {user?.email?.split('@')[0] || t.common.user}
-          </span>
-          <span className="mt-0.5 block text-theme-xs text-gray-500 dark:text-gray-400">
-            {user?.email || 'user@example.com'}
-          </span>
-          <span className="mt-0.5 block text-theme-xs text-gray-400 dark:text-gray-500">
+          <div className="flex items-center justify-between gap-2">
+            <span className="block truncate font-semibold text-gray-800 text-theme-sm dark:text-gray-200">
+              {displayName}
+            </span>
+            {roleLabel && (
+              <span className="shrink-0 rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-semibold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                {roleLabel}
+              </span>
+            )}
+          </div>
+          {user?.email && (
+            <span className="mt-0.5 block truncate text-theme-xs text-gray-500 dark:text-gray-400">
+              {user.email}
+            </span>
+          )}
+          <span className="mt-1 block truncate text-theme-xs text-gray-400 dark:text-gray-500">
             {t.userMenu.organization}: {profileLoading ? t.common.loading : (userContext?.org?.name || t.common.pending)}
           </span>
         </div>
@@ -97,8 +106,8 @@ export default function UserDropdown() {
             >
               <svg
                 className="fill-gray-500 group-hover:fill-gray-700 dark:fill-gray-400 dark:group-hover:fill-gray-300"
-                width="24"
-                height="24"
+                width="20"
+                height="20"
                 viewBox="0 0 24 24"
                 fill="none"
                 xmlns="http://www.w3.org/2000/svg"
@@ -107,7 +116,7 @@ export default function UserDropdown() {
                   fillRule="evenodd"
                   clipRule="evenodd"
                   d="M12 3.5C7.30558 3.5 3.5 7.30558 3.5 12C3.5 14.1526 4.3002 16.1184 5.61936 17.616C6.17279 15.3096 8.24852 13.5955 10.7246 13.5955H13.2746C15.7509 13.5955 17.8268 15.31 18.38 17.6167C19.6996 16.119 20.5 14.153 20.5 12C20.5 7.30558 16.6944 3.5 12 3.5ZM17.0246 18.8566V18.8455C17.0246 16.7744 15.3457 15.0955 13.2746 15.0955H10.7246C8.65354 15.0955 6.97461 16.7744 6.97461 18.8455V18.856C8.38223 19.8895 10.1198 20.5 12 20.5C13.8798 20.5 15.6171 19.8898 17.0246 18.8566ZM2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12ZM11.9991 7.25C10.8847 7.25 9.98126 8.15342 9.98126 9.26784C9.98126 10.3823 10.8847 11.2857 11.9991 11.2857C13.1135 11.2857 14.0169 10.3823 14.0169 9.26784C14.0169 8.15342 13.1135 7.25 11.9991 7.25ZM8.48126 9.26784C8.48126 7.32499 10.0563 5.75 11.9991 5.75C13.9419 5.75 15.5169 7.32499 15.5169 9.26784C15.5169 11.2107 13.9419 12.7857 11.9991 12.7857C10.0563 12.7857 8.48126 11.2107 8.48126 9.26784Z"
-                  fill=""
+                  fill="currentColor"
                 />
               </svg>
               {t.userMenu.viewProfile}
@@ -116,9 +125,11 @@ export default function UserDropdown() {
           <li>
             <DropdownItem
               onItemClick={closeDropdown}
-              tag="button"
+              tag="a"
+              to="/academy"
               className="flex items-center gap-3 px-3 py-2 font-medium text-gray-700 rounded-lg group text-theme-sm hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300 w-full text-left"
             >
+              <GraduationCapIcon className="size-5 text-gray-500 group-hover:text-gray-700 dark:text-gray-400 dark:group-hover:text-gray-300" />
               {t.userMenu.support}
             </DropdownItem>
           </li>

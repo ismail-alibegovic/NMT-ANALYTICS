@@ -74,6 +74,21 @@ async function seed() {
     throw new Error('Acceptance documents bucket must be private.');
   }
   await ensureOrg(ORG_A, 'Pilot A Travel', 'pilot-a-travel');
+  const { error: aiEntitlementError } = await supabaseAdmin.from('org_ai_entitlements').upsert(
+    {
+      org_id: ORG_A,
+      is_enabled: true,
+      status: 'active',
+      monthly_request_limit: 5000,
+      monthly_token_limit: 5000000,
+      per_user_daily_request_limit: 500,
+      monthly_spend_ceiling_usd: 100,
+      enabled_tool_categories: ['read_only', 'draft_actions'],
+      emergency_disabled: false,
+    },
+    { onConflict: 'org_id' },
+  );
+  if (aiEntitlementError) throw aiEntitlementError;
   await ensureOrg(ORG_B, 'Pilot B Travel', 'pilot-b-travel');
   // A separate synthetic organization is entitled to the Flight UI. Preserve
   // the original two fixtures and their module/role-denial expectations.

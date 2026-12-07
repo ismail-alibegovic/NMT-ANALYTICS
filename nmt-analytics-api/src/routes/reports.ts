@@ -50,11 +50,15 @@ router.get('/reports/export/transactions.csv', authenticateToken, requireOrgCont
 
     if (error) return handleSupabaseError(res, error, "Failed to fetch transactions");
 
+    const filteredTransactions = selectedCurrency
+      ? (transactions || []).filter((t: any) => normalizeCurrency(t.currency) === selectedCurrency)
+      : (transactions || []);
+
     const headers = ['ID', 'Amount', 'Currency', 'Type', 'Note', 'Occurred At', 'Created At'];
-    const rows = (transactions || []).map(t => [
+    const rows = filteredTransactions.map(t => [
       t.id,
       t.amount,
-      t.currency,
+      normalizeCurrency(t.currency),
       t.type,
       t.note || '',
       t.occurred_at,
@@ -103,8 +107,12 @@ router.get('/reports/export/reservations.csv', authenticateToken, requireOrgCont
 
     if (error) return handleSupabaseError(res, error, "Failed to fetch reservations");
 
+    const filteredReservations = selectedCurrency
+      ? (reservations || []).filter((r: any) => normalizeCurrency(r.currency) === selectedCurrency)
+      : (reservations || []);
+
     const headers = ['ID', 'Customer Name', 'Customer Phone', 'Party Size', 'Reservation At', 'Status', 'Total Amount', 'Currency', 'Created At'];
-    const rows = (reservations || []).map(r => [
+    const rows = filteredReservations.map(r => [
       r.id,
       r.customer_name,
       r.customer_phone || '',
@@ -112,7 +120,7 @@ router.get('/reports/export/reservations.csv', authenticateToken, requireOrgCont
       r.reservation_at,
       r.status,
       r.total_amount,
-      r.currency,
+      normalizeCurrency(r.currency),
       r.created_at
     ]);
 

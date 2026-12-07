@@ -1,16 +1,42 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 
 export type Scope = "sales" | "operations" | "finance" | "admin" | "all" | null;
+
+const SIDEBAR_EXPANDED_KEY = "travline_sidebar_expanded";
+const SIDEBAR_COLLAPSED_GROUPS_KEY = "travline_sidebar_collapsed_groups";
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // Ignore storage unavailability
+  }
+  return fallback;
+}
+
+function readStoredGroups(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_COLLAPSED_GROUPS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return {};
+}
 
 // Derive which sidebar section a route belongs to.
 // Returns "all" for hub routes so the sidebar shows every group.
 export function scopeFromPath(pathname: string): Scope {
   if (!pathname) return null;
-  // Top-level hub — sidebar shows all groups
   if (pathname === "/" || pathname === "/home") {
     return "all";
   }
-  // Scope hub routes — sidebar shows all groups
   if (pathname === "/sales" || pathname === "/operations" || pathname === "/finance") {
     return "all";
   }
@@ -24,19 +50,24 @@ export function scopeFromPath(pathname: string): Scope {
   ) {
     return "finance";
   }
-  // Everything else belongs to sales (dashboard, reservations, customers, packages, departures, departure detail)
   return "sales";
 }
 
 type SidebarContextType = {
   isExpanded: boolean;
+  userExpandedPref: boolean;
+  isAutoCompacted: boolean;
   isMobileOpen: boolean;
+  isMobile: boolean;
   isHovered: boolean;
   activeItem: string | null;
   openSubmenu: string | null;
   activeScope: Scope;
+  collapsedGroups: Record<string, boolean>;
   toggleSidebar: () => void;
   toggleMobileSidebar: () => void;
+  setAutoCompacted: (compact: boolean) => void;
+  toggleGroup: (groupKey: string) => void;
   setIsHovered: (isHovered: boolean) => void;
   setActiveItem: (item: string | null) => void;
   toggleSubmenu: (item: string) => void;
@@ -53,20 +84,28 @@ export const useSidebar = () => {
   return context;
 };
 
+export const useOptionalSidebar = () => useContext(SidebarContext);
+
 export const SidebarProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const [isExpanded, setIsExpanded] = useState(true);
+  const [userExpandedPref, setUserExpandedPref] = useState<boolean>(() =>
+    readStoredBoolean(SIDEBAR_EXPANDED_KEY, true),
+  );
+  const [isAutoCompacted, setIsAutoCompacted] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [activeItem, setActiveItem] = useState<string | null>(null);
   const [openSubmenu, setOpenSubmenu] = useState<string | null>(null);
   const [activeScope, setActiveScope] = useState<Scope>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() =>
+    readStoredGroups(),
+  );
 
   useEffect(() => {
     const handleResize = () => {
-      const mobile = window.innerWidth < 768;
+      const mobile = window.innerWidth < 1024;
       setIsMobile(mobile);
       if (!mobile) {
         setIsMobileOpen(false);
@@ -81,29 +120,74 @@ export const SidebarProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, []);
 
-  const toggleSidebar = () => {
-    setIsExpanded((prev) => !prev);
-  };
+  const toggleSidebar = useCallback(() => {
+    setIsAutoCompacted((wasAuto) => {
+      if (wasAuto) {
+        // User explicitly toggled while auto-compacted: expand and persist
+        setUserExpandedPref(true);
+        try {
+          localStorage.setItem(SIDEBAR_EXPANDED_KEY, "true");
+        } catch {
+          // ignore
+        }
+        return false;
+      }
+      setUserExpandedPref((prev) => {
+        const next = !prev;
+        try {
+          localStorage.setItem(SIDEBAR_EXPANDED_KEY, String(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      return false;
+    });
+  }, []);
 
-  const toggleMobileSidebar = () => {
+  const toggleMobileSidebar = useCallback(() => {
     setIsMobileOpen((prev) => !prev);
-  };
+  }, []);
 
-  const toggleSubmenu = (item: string) => {
+  const setAutoCompacted = useCallback((compact: boolean) => {
+    setIsAutoCompacted(compact);
+  }, []);
+
+  const toggleGroup = useCallback((groupKey: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupKey]: !prev[groupKey] };
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_GROUPS_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleSubmenu = useCallback((item: string) => {
     setOpenSubmenu((prev) => (prev === item ? null : item));
-  };
+  }, []);
+
+  const effectiveExpanded = isMobile ? false : userExpandedPref && !isAutoCompacted;
 
   return (
     <SidebarContext.Provider
       value={{
-        isExpanded: isMobile ? false : isExpanded,
+        isExpanded: effectiveExpanded,
+        userExpandedPref,
+        isAutoCompacted,
         isMobileOpen,
+        isMobile,
         isHovered,
         activeItem,
         openSubmenu,
         activeScope,
+        collapsedGroups,
         toggleSidebar,
         toggleMobileSidebar,
+        setAutoCompacted,
+        toggleGroup,
         setIsHovered,
         setActiveItem,
         toggleSubmenu,
