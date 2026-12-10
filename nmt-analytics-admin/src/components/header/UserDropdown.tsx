@@ -8,7 +8,7 @@ import { useT } from "../../lib/i18n";
 import { isUserRole } from "../../types/roles";
 import { GraduationCapIcon } from "../../icons";
 
-export default function UserDropdown() {
+export default function UserDropdown({ responsiveHeader = false }: { responsiveHeader?: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const navigate = useNavigate();
   const { user, userContext, profileLoading } = useApp();
@@ -42,17 +42,20 @@ export default function UserDropdown() {
     <div className="relative">
       <button
         onClick={toggleDropdown}
-        className="flex items-center text-gray-700 dropdown-toggle dark:text-gray-400"
+        aria-label={displayName}
+        aria-expanded={isOpen}
+        className="flex shrink-0 items-center gap-1 text-gray-700 dropdown-toggle dark:text-gray-400"
       >
-        <span aria-hidden="true" className="flex items-center justify-center mr-3 overflow-hidden rounded-full h-10 w-10 bg-brand-50 text-brand-700 font-semibold text-sm dark:bg-brand-500/15 dark:text-brand-300">
+        <span aria-hidden="true" className="flex items-center justify-center shrink-0 overflow-hidden rounded-full h-10 w-10 bg-brand-50 text-brand-700 font-semibold text-sm dark:bg-brand-500/15 dark:text-brand-300">
           {initials}
         </span>
 
-        <span className="block mr-1 max-w-[140px] truncate font-medium text-theme-sm">
+        <span className={`${responsiveHeader ? "block lg:hidden @min-[69rem]/workspace:block" : "block"} ml-2 max-w-[140px] truncate font-medium text-theme-sm`}>
           {displayName}
         </span>
         <svg
-          className={`stroke-gray-500 dark:stroke-gray-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""
+          aria-hidden="true"
+          className={`shrink-0 stroke-gray-500 dark:stroke-gray-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""
             }`}
           width="18"
           height="20"
